@@ -18,7 +18,7 @@ export function anonymousReader(): void {
   checkResponse(
     listTags(),
     "tags",
-    200,
+    201,
     ({ tags }) => Array.isArray(tags) && tags.every((tag) => typeof tag === "string"),
   );
 }
