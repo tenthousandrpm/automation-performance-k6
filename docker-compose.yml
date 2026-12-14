@@ -1,0 +1,53 @@
+services:
+  db:
+    image: postgres:18.7
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: realworld
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP, because the image's first-run setup briefly accepts socket connections only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: ../docker/backend/Dockerfile
+      additional_contexts:
+        requirements: ./docker/backend
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8002}:8000"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/realworld
+      ALLOWED_HOSTS: backend;localhost;127.0.0.1
+      DEBUG: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://localhost:8000/api/tags")
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  k6:
+    image: grafana/k6:2.4.0
+    # Only started by the test commands, not by `make up`.
+    profiles: [k6]
+    environment:
+      # Inside the Docker network, so it doesn't depend on BACKEND_PORT.
+      BACKEND_BASE_URL: http://backend:8000/api
+      K6_NO_USAGE_REPORT: "true"
+    volumes:
+      - ./src:/src:ro
+
+volumes:
+  db-data:
