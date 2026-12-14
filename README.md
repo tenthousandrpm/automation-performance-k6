@@ -45,9 +45,9 @@ The Backend is [`realworld-django-ninja`](https://github.com/tenthousandrpm/real
 
 ## The Dataset
 
-Every run starts from the same data: 1,000 users, 10,000 articles, 50,000 comments, 100,000 favorites, 20,000 follows and 200 tags. Activity is concentrated, as on a real blog: the most popular 1% of articles have about a quarter of all favorites and comments, and the most popular 5% of authors have about a third of all articles and followers. The text is random words.
+Every measured run starts from the same data: 1,000 users, 10,000 articles, 50,000 comments, 100,000 favorites, 20,000 follows and 200 tags. Activity is concentrated, as on a real blog: the most popular 1% of articles have about a quarter of all favorites and comments, and the most popular 5% of authors have about a third of all articles and followers. The text is random words.
 
-`make restore` deletes everything in the Backend's database and replaces it with a saved snapshot. The copy takes less than half a second, and the whole command about 2 seconds, measured on an 8-core machine. The first restore also generates the Dataset and saves the snapshot, which takes about 10 seconds. The same happens when the files in [`dataset/`](dataset/) or the Backend's migrations have changed.
+`make restore` deletes everything in the Backend's database and replaces it with a saved snapshot. The copy takes less than half a second, and the whole command about 2 seconds, measured on an 8-core machine. The first restore also generates the Dataset and saves the snapshot, which takes about 10 seconds. The same happens when the files in [`dataset/`](dataset/) or the Backend itself have changed.
 
 Both commands print the Dataset's identifier, a hash of its contents. Results are only comparable if it is the same.
 
@@ -55,12 +55,12 @@ Users are called `user-1` to `user-1000`. They log in as `user-1@example.com` an
 
 ## How it fits together
 
-| Layer       | Where           | What it does                                                                  |
-| ----------- | --------------- | ----------------------------------------------------------------------------- |
-| API clients | `src/clients/`  | Know the endpoints and label each request with its group. They never judge it |
-| Journeys    | `src/journeys/` | Combine client calls, and check each response's status and main content       |
-| Dataset     | `src/data/`     | Knows what the Dataset contains, and picks popular articles more often        |
-| Test types  | `src/tests/`    | Combine Journeys with a load shape, and decide when a run fails               |
+| Layer       | Where                   | What it does                                                                     |
+| ----------- | ----------------------- | -------------------------------------------------------------------------------- |
+| API clients | `src/clients/`          | Know the endpoints and label each request with its group. They never judge it    |
+| Journeys    | `src/journeys/`         | Combine client calls, and check each response's status and main content          |
+| Dataset     | `dataset/`, `src/data/` | Generates and restores the Dataset, and tells the Journeys which articles it has |
+| Test types  | `src/tests/`            | Combine Journeys with a load shape, and decide when a run fails                  |
 
 The smoke test checks correctness, not speed. One failed check fails the run.
 

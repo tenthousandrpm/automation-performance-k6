@@ -15,15 +15,15 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterable
+from importlib.metadata import distributions
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import content
-import django
 import psycopg2
-from django.db.migrations.loader import MigrationLoader
 from psycopg2 import sql
 
+BACKEND = Path("/app")
 DATABASE_URL = os.environ["DATABASE_URL"]
 LIVE = urlsplit(DATABASE_URL).path.removeprefix("/")
 SNAPSHOT = f"{LIVE}_snapshot"
@@ -38,7 +38,6 @@ def main() -> None:
     parser.add_argument("command", choices=["save", "restore"])
     command = parser.parse_args().command
 
-    django.setup()
     server = connect("postgres")
     try:
         if command == "save":
@@ -54,7 +53,7 @@ def save(server) -> None:
     print("Generating the Dataset...", flush=True)
     started = time.monotonic()
     drop(server, NEW_SNAPSHOT)
-    run(server, "CREATE DATABASE {}", NEW_SNAPSHOT)
+    execute(server, "CREATE DATABASE {}", NEW_SNAPSHOT)
     migrate(NEW_SNAPSHOT)
 
     database = connect(NEW_SNAPSHOT)
@@ -63,29 +62,29 @@ def save(server) -> None:
         with database.cursor() as cursor:
             for table, rows in content.generate():
                 load(cursor, table, rows)
-            identifier = identify(cursor)
+            identifier = contents_hash(cursor)
             # Otherwise PostgreSQL would do this work during a run.
             cursor.execute("VACUUM (FREEZE, ANALYZE)")
     finally:
         database.close()
 
-    description = json.dumps({"dataset": identifier, "recipe": recipe()})
+    description = json.dumps({"dataset": identifier, "inputs": inputs_hash()})
     with server.cursor() as cursor:
         cursor.execute(
             sql.SQL("COMMENT ON DATABASE {} IS %s").format(sql.Identifier(NEW_SNAPSHOT)),
             [description],
         )
     # Nothing can change the snapshot by accident.
-    run(server, "ALTER DATABASE {} ALLOW_CONNECTIONS false", NEW_SNAPSHOT)
+    execute(server, "ALTER DATABASE {} ALLOW_CONNECTIONS false", NEW_SNAPSHOT)
     drop(server, SNAPSHOT)
-    run(server, "ALTER DATABASE {} RENAME TO {}", NEW_SNAPSHOT, SNAPSHOT)
+    execute(server, "ALTER DATABASE {} RENAME TO {}", NEW_SNAPSHOT, SNAPSHOT)
     print(f"Saved Dataset {identifier} in {time.monotonic() - started:.1f} s")
 
 
 def restore(server) -> None:
     """Replaces the Backend's database with a copy of the snapshot."""
     saved = describe_snapshot(server)
-    if saved is None or saved["recipe"] != recipe():
+    if saved is None or saved["inputs"] != inputs_hash():
         print("There is no snapshot yet." if saved is None else "The snapshot is out of date.")
         save(server)
         saved = describe_snapshot(server)
@@ -94,9 +93,9 @@ def restore(server) -> None:
     drop(server, NEW_LIVE)
     # Copies files instead of writing every page to the log, so that the run that follows doesn't
     # share the disk with leftover work.
-    run(server, "CREATE DATABASE {} TEMPLATE {} STRATEGY file_copy", NEW_LIVE, SNAPSHOT)
+    execute(server, "CREATE DATABASE {} TEMPLATE {} STRATEGY file_copy", NEW_LIVE, SNAPSHOT)
     drop(server, LIVE)
-    run(server, "ALTER DATABASE {} RENAME TO {}", NEW_LIVE, LIVE)
+    execute(server, "ALTER DATABASE {} RENAME TO {}", NEW_LIVE, LIVE)
     print(f"Restored Dataset {saved['dataset']} in {time.monotonic() - started:.1f} s")
 
 
@@ -106,14 +105,14 @@ def connect(database: str):
     return connection
 
 
-def run(server, statement: str, *databases: str) -> None:
+def execute(server, statement: str, *databases: str) -> None:
     with server.cursor() as cursor:
         cursor.execute(sql.SQL(statement).format(*map(sql.Identifier, databases)))
 
 
 def drop(server, database: str) -> None:
     # The Backend may still be connected.
-    run(server, "DROP DATABASE IF EXISTS {} WITH (FORCE)", database)
+    execute(server, "DROP DATABASE IF EXISTS {} WITH (FORCE)", database)
 
 
 def migrate(database: str) -> None:
@@ -121,7 +120,7 @@ def migrate(database: str) -> None:
     url = urlsplit(DATABASE_URL)._replace(path=f"/{database}").geturl()
     subprocess.run(
         [sys.executable, "manage.py", "migrate", "--verbosity", "0"],
-        cwd="/app",
+        cwd=BACKEND,
         env={**os.environ, "DATABASE_URL": url},
         check=True,
     )
@@ -178,7 +177,7 @@ def copy_value(value: object) -> str:
     return str(value).replace("\\", r"\\").replace("\n", r"\n").replace("\t", r"\t")
 
 
-def identify(cursor) -> str:
+def contents_hash(cursor) -> str:
     """A short hash of everything the Dataset's tables contain."""
     digest = hashlib.sha256()
 
@@ -192,14 +191,19 @@ def identify(cursor) -> str:
     return digest.hexdigest()[:12]
 
 
-def recipe() -> str:
-    """Changes when the snapshot would come out differently, so that an old one isn't restored."""
+def inputs_hash() -> str:
+    """Changes when the snapshot might come out differently, so that an old one isn't restored.
+
+    Covers the files next to this one, the Backend's source and the installed packages. Those
+    decide the rows, the tables and how passwords are hashed.
+    """
     digest = hashlib.sha256()
-    for file in sorted(Path(__file__).parent.glob("*.py")):
-        digest.update(file.read_bytes())
-    migrations = sorted(MigrationLoader(None).disk_migrations)
-    # Django's version decides the cost of the password hash.
-    digest.update(json.dumps([django.get_version(), migrations]).encode())
+    for folder in (Path(__file__).parent, BACKEND):
+        for file in sorted(folder.rglob("*.py")):
+            digest.update(f"{file}\n".encode())
+            digest.update(file.read_bytes())
+    packages = sorted(f"{package.name}=={package.version}" for package in distributions())
+    digest.update("\n".join(packages).encode())
     return digest.hexdigest()
 
 
