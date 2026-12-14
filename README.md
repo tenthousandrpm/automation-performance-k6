@@ -1,5 +1,7 @@
 # automation-performance-k6
 
+[![Checks](https://github.com/tenthousandrpm/automation-performance-k6/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/tenthousandrpm/automation-performance-k6/actions/workflows/checks.yml)
+
 Performance tests in TypeScript and [k6](https://k6.io/) for a [RealWorld](https://github.com/realworld-apps/realworld) Backend. The goal is to find how much load the Backend can take on a fixed setup, what limits it, and whether a change made it slower.
 
 This is work in progress. So far there is a smoke test, and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
@@ -37,7 +39,7 @@ The Backend is published on port 8002 of your machine, and only there. To use an
 
 ## The Backend
 
-The Backend is [`realworld-django-ninja`](https://github.com/tenthousandrpm/realworld-django-ninja), an unmodified git submodule at a fixed commit. Its own setup runs a development server, so this repo builds its own image from [`docker/backend/`](docker/backend/): Gunicorn with 4 workers, debug mode off, and PostgreSQL. The versions of the images and Python packages are fixed, so results don't change because of an update nobody chose.
+The Backend is [`realworld-django-ninja`](https://github.com/tenthousandrpm/realworld-django-ninja), an unmodified git submodule at a fixed commit. Its own setup runs a development server, so this repo builds its own image from [`docker/backend/`](docker/backend/): Gunicorn with 4 workers, debug mode off, and PostgreSQL. It also writes errors to the container's log, which Django doesn't do with debug mode off. The versions of the images and Python packages are fixed, so results don't change because of an update nobody chose.
 
 ## How it fits together
 
@@ -48,5 +50,7 @@ The Backend is [`realworld-django-ninja`](https://github.com/tenthousandrpm/real
 | Test types  | `src/tests/`    | Combine Journeys with a load shape, and decide when a run fails               |
 
 The smoke test checks correctness, not speed. One failed check fails the run.
+
+Every pull request and every push to `main` runs `make lint` and `make smoke` in [GitHub Actions](.github/workflows/checks.yml). CI never judges speed, because shared runners vary too much.
 
 The terms are defined in [`GLOSSARY.md`](GLOSSARY.md), and the main decisions are in [`docs/adr/`](docs/adr/).

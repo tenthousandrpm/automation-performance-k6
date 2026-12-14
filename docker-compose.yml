@@ -20,7 +20,7 @@ services:
       context: ./backend
       dockerfile: ../docker/backend/Dockerfile
       additional_contexts:
-        requirements: ./docker/backend
+        setup: ./docker/backend
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8002}:8000"
     environment:

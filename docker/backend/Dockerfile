@@ -10,10 +10,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends gcc libc6-dev libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=requirements requirements.txt /tmp/requirements.txt
+COPY --from=setup requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --requirement /tmp/requirements.txt
 
 COPY . .
+COPY --from=setup settings_with_error_log.py ./
+ENV DJANGO_SETTINGS_MODULE=settings_with_error_log
 
 EXPOSE 8000
 
