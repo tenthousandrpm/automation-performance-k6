@@ -1,5 +1,5 @@
 import { type ApiResponse, get } from "./http.ts";
 
 export function listTags(): ApiResponse {
-  return get("/tags", "GET /tags", "single");
+  return get("/tags", "GET /tags", "simple-read");
 }

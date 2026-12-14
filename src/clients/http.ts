@@ -2,8 +2,12 @@ import http, { type RefinedResponse } from "k6/http";
 
 export type ApiResponse = RefinedResponse<"text">;
 
-/** Requests are judged per group, so that a slow list isn't hidden by fast single reads. */
-export type RequestGroup = "list" | "single";
+/**
+ * Requests are judged per group, so that slow article lists aren't hidden by fast, simple reads.
+ * - `article-list`: article lists and the feed
+ * - `simple-read`: a single article, comments, tags or a profile
+ */
+export type RequestGroup = "article-list" | "simple-read";
 
 const baseUrl = requireSetting("BACKEND_BASE_URL");
 

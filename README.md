@@ -37,7 +37,7 @@ The Backend is published on port 8002 of your machine, and only there. To use an
 
 ## The Backend
 
-The Backend is [`realworld-django-ninja`](https://github.com/tenthousandrpm/realworld-django-ninja), an unmodified git submodule at a fixed commit. Its own setup runs a development server, so this repo builds its own image from [`docker/backend/`](docker/backend/): Gunicorn with 4 workers, debug mode off, and PostgreSQL. All versions are fixed, so results don't change because of an update nobody chose.
+The Backend is [`realworld-django-ninja`](https://github.com/tenthousandrpm/realworld-django-ninja), an unmodified git submodule at a fixed commit. Its own setup runs a development server, so this repo builds its own image from [`docker/backend/`](docker/backend/): Gunicorn with 4 workers, debug mode off, and PostgreSQL. The versions of the images and Python packages are fixed, so results don't change because of an update nobody chose.
 
 ## How it fits together
 

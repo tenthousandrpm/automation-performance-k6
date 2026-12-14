@@ -11,8 +11,19 @@ export function anonymousReader(): void {
     // The list may only be empty if the Backend has no articles.
     ({ articles, articlesCount }) =>
       Array.isArray(articles) &&
+      articles.every(hasSlugAndTitle) &&
       typeof articlesCount === "number" &&
       articles.length > 0 === articlesCount > 0,
   );
-  checkResponse(listTags(), "tags", 200, ({ tags }) => Array.isArray(tags));
+  checkResponse(
+    listTags(),
+    "tags",
+    200,
+    ({ tags }) => Array.isArray(tags) && tags.every((tag) => typeof tag === "string"),
+  );
+}
+
+function hasSlugAndTitle(article: unknown): boolean {
+  const { slug, title } = (article ?? {}) as Record<string, unknown>;
+  return typeof slug === "string" && slug !== "" && typeof title === "string" && title !== "";
 }

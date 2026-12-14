@@ -9,9 +9,11 @@ services:
     healthcheck:
       # Over TCP, because the image's first-run setup briefly accepts socket connections only.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
-      interval: 2s
+      # Frequent only while starting, so that it adds almost no load during a run.
+      start_period: 60s
+      start_interval: 1s
+      interval: 30s
       timeout: 5s
-      retries: 30
 
   backend:
     build:
@@ -34,9 +36,11 @@ services:
         - python
         - -c
         - import urllib.request; urllib.request.urlopen("http://localhost:8000/api/tags")
-      interval: 2s
+      # Frequent only while starting, so that it adds almost no load during a run.
+      start_period: 60s
+      start_interval: 1s
+      interval: 30s
       timeout: 5s
-      retries: 30
 
   k6:
     image: grafana/k6:2.4.0
