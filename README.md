@@ -22,14 +22,16 @@ Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled
 
 ## Commands
 
-| Command       | What it does                                                  |
-| ------------- | ------------------------------------------------------------- |
-| `make setup`  | Fetches the Backend and installs the development dependencies |
-| `make up`     | Starts the Backend and waits until it is ready                |
-| `make down`   | Stops the Backend and keeps its data                          |
-| `make smoke`  | Checks that the tests and the Backend work, in about a minute |
-| `make lint`   | Checks lint rules, formatting and types                       |
-| `make format` | Fixes lint problems and formats the code                      |
+| Command         | What it does                                                                             |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| `make setup`    | Fetches the Backend and installs the development dependencies                            |
+| `make up`       | Starts the Backend and waits until it is ready                                           |
+| `make down`     | Stops the Backend and keeps its data                                                     |
+| `make restore`  | Puts the Backend's database back to the Dataset                                          |
+| `make snapshot` | Generates the Dataset again and saves it                                                 |
+| `make smoke`    | Restores the Dataset, then checks that the tests and the Backend work, in about a minute |
+| `make lint`     | Checks lint rules, formatting and types                                                  |
+| `make format`   | Fixes lint problems and formats the code                                                 |
 
 `make` on its own lists the commands.
 
@@ -41,13 +43,24 @@ The Backend is published on port 8002 of your machine, and only there. To use an
 
 The Backend is [`realworld-django-ninja`](https://github.com/tenthousandrpm/realworld-django-ninja), an unmodified git submodule at a fixed commit. Its own setup runs a development server, so this repo builds its own image from [`docker/backend/`](docker/backend/): Gunicorn with 4 workers, debug mode off, and PostgreSQL. It also writes errors to the container's log, which Django doesn't do with debug mode off. The versions of the images and Python packages are fixed, so results don't change because of an update nobody chose.
 
+## The Dataset
+
+Every measured run starts from the same data: 1,000 users, 10,000 articles, 50,000 comments, 100,000 favorites, 20,000 follows and 200 tags. Activity is concentrated, as on a real blog: the most popular 1% of articles have about a quarter of all favorites and comments, and the most popular 5% of authors have about a third of all articles and followers. The text is random words.
+
+`make restore` deletes everything in the Backend's database and replaces it with a saved snapshot. The copy takes less than half a second, and the whole command about 2 seconds, measured on an 8-core machine. The first restore also generates the Dataset and saves the snapshot, which takes about 10 seconds. The same happens when the files in [`dataset/`](dataset/) or the Backend itself have changed.
+
+Both commands print the Dataset's identifier, a hash of its contents. Results are only comparable if it is the same.
+
+Users are called `user-1` to `user-1000`. They log in as `user-1@example.com` and so on, with the password `dataset-password`. Articles have the slugs `article-1` to `article-10000`. A lower number means more popular.
+
 ## How it fits together
 
-| Layer       | Where           | What it does                                                                  |
-| ----------- | --------------- | ----------------------------------------------------------------------------- |
-| API clients | `src/clients/`  | Know the endpoints and label each request with its group. They never judge it |
-| Journeys    | `src/journeys/` | Combine client calls, and check each response's status and main content       |
-| Test types  | `src/tests/`    | Combine Journeys with a load shape, and decide when a run fails               |
+| Layer       | Where                   | What it does                                                                     |
+| ----------- | ----------------------- | -------------------------------------------------------------------------------- |
+| API clients | `src/clients/`          | Know the endpoints and label each request with its group. They never judge it    |
+| Journeys    | `src/journeys/`         | Combine client calls, and check each response's status and main content          |
+| Dataset     | `dataset/`, `src/data/` | Generates and restores the Dataset, and tells the Journeys which articles it has |
+| Test types  | `src/tests/`            | Combine Journeys with a load shape, and decide when a run fails                  |
 
 The smoke test checks correctness, not speed. One failed check fails the run.
 
