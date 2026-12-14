@@ -1,0 +1,7 @@
+# Not written in this repo.
+backend/
+.claude/
+# Prose, formatted by hand.
+CLAUDE.md
+GLOSSARY.md
+docs/
