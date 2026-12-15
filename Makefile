@@ -23,8 +23,8 @@ restore: ## Put the Backend's database back to the Dataset
 snapshot: ## Generate the Dataset again and save it
 	@$(DATASET) save
 
-smoke: restore ## Check that the tests and the Backend work, in about a minute
-	docker compose run --rm k6 run /src/tests/smoke.ts
+smoke: restore ## Check that the tests and the Backend work, in about a minute. Longer with DURATION=6m
+	docker compose run --rm k6 run $(if $(DURATION),--env DURATION=$(DURATION)) /src/tests/smoke.ts
 
 lint: ## Check lint rules, formatting and types
 	npx eslint .

@@ -1,7 +1,7 @@
 """What the Dataset contains. The same seed always gives the same rows.
 
-`src/data/dataset.ts` relies on the number of articles, their slugs and how popularity is
-distributed, so change both files together.
+`src/data/dataset.ts` relies on the number of users, their emails and password, the number of
+articles, their slugs and how popularity is distributed, so change both files together.
 """
 
 import random
