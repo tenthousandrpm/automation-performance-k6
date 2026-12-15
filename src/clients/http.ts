@@ -1,17 +1,9 @@
 import http, { type RefinedParams, type RefinedResponse } from "k6/http";
+import type { RequestGroup } from "../request-groups.ts";
+
+export type { RequestGroup };
 
 export type ApiResponse = RefinedResponse<"text">;
-
-/**
- * Requests are judged per group, so that slow article lists aren't hidden by fast, simple reads.
- * - `article-list`: article lists and the feed
- * - `simple-read`: a single article, comments, tags or a profile
- * - `write`: anything that changes data, such as publishing an article or following an author
- * - `login`: logging in, which is slow on purpose because it hashes the password
- * - `token-renewal`: getting a fresh token through the current user. Kept apart from the reads,
- *   because a run renews tokens only now and then, whatever its load
- */
-export type RequestGroup = "article-list" | "simple-read" | "write" | "login" | "token-renewal";
 
 /** A request to send, labelled with its endpoint and request group. */
 export interface ApiRequest {
@@ -27,20 +19,46 @@ export interface ApiRequest {
 
 const baseUrl = requireSetting("BACKEND_BASE_URL");
 
+// Remembers each response's request group, so that whoever judges a response can count it in the
+// right group without being told again.
+const groups = new WeakMap<ApiResponse, RequestGroup>();
+
 /** Sends a request. Never judges the response. */
 export function send(request: ApiRequest): ApiResponse {
   const { method, url, body, params } = prepare(request);
-  return http.request(method, url, body, params);
+  const response = http.request(method, url, body, params);
+  groups.set(response, request.group);
+  return response;
 }
 
 /** Sends several requests in parallel, and returns the responses in the same order. */
 export function sendAll(requests: ApiRequest[]): ApiResponse[] {
-  return http.batch(
-    requests.map((request) => {
-      const { method, url, body, params } = prepare(request);
-      return { method, url, body, params };
-    }),
-  );
+  // Copied once, because k6 gives a new object each time an element of its batch is read, and the
+  // group must be remembered for the objects the caller gets.
+  const responses = [
+    ...http.batch(
+      requests.map((request) => {
+        const { method, url, body, params } = prepare(request);
+        return { method, url, body, params };
+      }),
+    ),
+  ];
+  responses.forEach((response, index) => {
+    const group = requests[index]?.group;
+    if (group !== undefined) {
+      groups.set(response, group);
+    }
+  });
+  return responses;
+}
+
+/** The request group of a response from `send()` or `sendAll()`. */
+export function requestGroupOf(response: ApiResponse): RequestGroup {
+  const group = groups.get(response);
+  if (group === undefined) {
+    throw new Error(`The response from ${response.url} wasn't sent through the API clients.`);
+  }
+  return group;
 }
 
 /** Sends a GET request without a token. */

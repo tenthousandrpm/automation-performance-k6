@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # Runners have fewer cores than the reference machine, and CI never judges speed.
+  BACKEND_CPUSET: ""
+  DB_CPUSET: ""
+  K6_CPUSET: ""
+
 concurrency:
   group: checks-${{ github.ref }}
   # A new push to a pull request replaces its running checks. Every commit on main is checked.
@@ -27,6 +33,7 @@ jobs:
           node-version: 24
       - run: make setup
       - run: make lint
+      - run: make test
 
   # Checks correctness only. Speed is never judged here, because shared runners vary too much.
   smoke:

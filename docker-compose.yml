@@ -1,6 +1,10 @@
+# Each container is pinned to its own CPU cores, with both hardware threads of a core in the same
+# container. The defaults suit the 8-core reference machine, where CPUs n and n+8 share a core.
+# `make up` checks the pinning against this machine's cores. An empty value means not pinned.
 services:
   db:
     image: postgres:18.7
+    cpuset: "${DB_CPUSET-3,11}"
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: realworld
@@ -21,6 +25,7 @@ services:
       dockerfile: ../docker/backend/Dockerfile
       additional_contexts:
         image-files: ./docker/backend
+    cpuset: "${BACKEND_CPUSET-1,2,9,10}"
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8002}:8000"
     environment:
@@ -44,6 +49,7 @@ services:
 
   k6:
     image: grafana/k6:2.4.0
+    cpuset: "${K6_CPUSET-4,5,12,13}"
     # Only started by the test commands, not by `make up`.
     profiles: [k6]
     environment:
