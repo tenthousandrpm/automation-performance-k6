@@ -1,0 +1,22 @@
+# k6 pushes its metrics to Prometheus while a test runs. Prometheus scrapes cAdvisor for the CPU and
+# memory of each container.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+    # Only containers started by Docker Compose, labelled with their project and service. Other
+    # projects stay visible, because they take CPUs from a measured run and should be stopped.
+    metric_relabel_configs:
+      - source_labels: [container_label_com_docker_compose_service]
+        regex: .+
+        action: keep
+      - source_labels: [container_label_com_docker_compose_project]
+        target_label: project
+      - source_labels: [container_label_com_docker_compose_service]
+        target_label: service
+      - regex: container_label_com_docker_compose_(project|service)|id|name|image
+        action: labeldrop

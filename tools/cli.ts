@@ -4,6 +4,7 @@
  * - `record <k6 summary> --rate <Journeys/s> --duration <k6 duration> --dataset <id>`: saves a load
  *   test's results in `results/`, then judges them
  * - `judge <results file>`: judges saved results again
+ * - `queries`: prints the database queries that took the most time since the last restore
  *
  * After judging, the exit code is 0 if the Targets were met, 1 if one was missed and 2 if the run
  * is invalid. A command that couldn't do its work exits with 3.
@@ -15,7 +16,7 @@ import { latencyTargets, workloadGroups } from "../src/targets.ts";
 import { workload } from "../src/workload.ts";
 import { measuredFromK6 } from "./k6-summary.ts";
 import type { SavedResults } from "./results.ts";
-import { collectSetup, cpuPinningProblems } from "./setup.ts";
+import { collectSetup, cpuPinningProblems, topQueries } from "./setup.ts";
 import { judge, type Outcome } from "./verdict.ts";
 
 const exitCodes: Record<Outcome, number> = { met: 0, missed: 1, invalid: 2 };
@@ -40,6 +41,9 @@ switch (command) {
   case "judge":
     process.exitCode = report(required(file, "the results file"));
     break;
+  case "queries":
+    process.stdout.write(topQueries("aligned"));
+    break;
   default:
     fail(`Unknown command: ${command ?? "(none)"}. See tools/cli.ts.`);
 }
@@ -51,7 +55,7 @@ function checkCpuPinning(): void {
       [
         "The CPU pinning can't be used on this machine:",
         ...problems.map((problem) => `  ${problem}`),
-        "Set BACKEND_CPUSET, DB_CPUSET and K6_CPUSET in .env, or set them empty to not pin. See README.md.",
+        "Set BACKEND_CPUSET, DB_CPUSET, K6_CPUSET and MONITORING_CPUSET in .env, or set them empty to not pin. See README.md.",
       ].join("\n"),
     );
   }
@@ -78,6 +82,8 @@ function record(summaryPath: string): string {
   mkdirSync("results", { recursive: true });
   const path = `results/load-${results.finishedAt.replace(/:/g, "-").replace(/\.\d+Z$/, "Z")}.json`;
   writeFileSync(path, `${JSON.stringify(results, null, 2)}\n`);
+  // Statistics on the run's database queries, which are reset when the Dataset is restored.
+  writeFileSync(path.replace(/\.json$/, "-queries.csv"), topQueries("csv"));
   // It holds the tokens of the users that logged in.
   rmSync(summaryPath);
   return path;

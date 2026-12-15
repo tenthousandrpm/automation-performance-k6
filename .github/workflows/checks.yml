@@ -13,6 +13,7 @@ env:
   BACKEND_CPUSET: ""
   DB_CPUSET: ""
   K6_CPUSET: ""
+  MONITORING_CPUSET: ""
 
 concurrency:
   group: checks-${{ github.ref }}

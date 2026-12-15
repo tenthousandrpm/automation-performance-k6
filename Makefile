@@ -7,8 +7,10 @@ DATASET := docker compose run --rm --env PYTHONPATH=/app --volume "$(CURDIR)/dat
 # smoke test's length, so the load test's default is kept apart.
 RATE ?= 10
 LOAD_DURATION = $(or $(DURATION),10m)
+# While monitoring runs, k6 also sends its metrics to Prometheus. Tests run the same without it.
+K6_OUT = $(if $(shell docker compose --profile monitoring ps --quiet --status running prometheus 2>/dev/null),--out experimental-prometheus-rw)
 
-.PHONY: help setup up down restore snapshot smoke load judge test lint format
+.PHONY: help setup up down monitor restore snapshot smoke load judge queries test lint format
 
 help: ## Show the available commands
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -21,8 +23,13 @@ up: ## Start the Backend and wait until it is ready
 	@npx tsx tools/cli.ts check-cpu-pinning
 	docker compose up --build --detach --wait
 
-down: ## Stop the Backend and keep its data
-	docker compose down
+down: ## Stop the Backend and monitoring, and keep their data
+	docker compose --profile monitoring down
+
+monitor: ## Start Prometheus and Grafana, and send them the metrics of the tests that follow
+	@npx tsx tools/cli.ts check-cpu-pinning
+	docker compose --profile monitoring up --detach --wait prometheus cadvisor grafana
+	@echo "Grafana: http://$$(docker compose --profile monitoring port grafana 3000)"
 
 restore: ## Put the Backend's database back to the Dataset
 	@$(DATASET) restore
@@ -31,7 +38,7 @@ snapshot: ## Generate the Dataset again and save it
 	@$(DATASET) save
 
 smoke: restore ## Check that the tests and the Backend work, in about a minute. Longer with DURATION=6m
-	docker compose run --rm k6 run $(if $(DURATION),--env DURATION=$(DURATION)) /src/tests/smoke.ts
+	docker compose run --rm k6 run $(K6_OUT) $(if $(DURATION),--env DURATION=$(DURATION)) /src/tests/smoke.ts
 
 # k6 exits with 99 when a threshold failed. The verdict decides the outcome then, as it does
 # otherwise. k6 runs as the current user, so that it can write the summary into results/.
@@ -39,12 +46,15 @@ load: up restore ## Run the Workload at RATE Journeys/s for DURATION (10m), and 
 	@mkdir -p results
 	@dataset=$$($(DATASET) identify) || exit $$?; \
 	docker compose run --rm --user "$$(id -u):$$(id -g)" --volume "$(CURDIR)/results:/results" k6 \
-		run --env RATE=$(RATE) --env DURATION=$(LOAD_DURATION) --summary-export /results/k6-summary.json /src/tests/load.ts; \
+		run $(K6_OUT) --env RATE=$(RATE) --env DURATION=$(LOAD_DURATION) --summary-export /results/k6-summary.json /src/tests/load.ts; \
 	status=$$?; if [ $$status -ne 0 ] && [ $$status -ne 99 ]; then exit $$status; fi; \
 	npx tsx tools/cli.ts record results/k6-summary.json --rate $(RATE) --duration $(LOAD_DURATION) --dataset "$$dataset"
 
 judge: ## Judge saved results again: make judge RESULTS=results/load-....json
 	@npx tsx tools/cli.ts judge $(RESULTS)
+
+queries: ## Show the database queries that took the most time since the last restore
+	@npx tsx tools/cli.ts queries
 
 test: ## Test the verdict logic on saved results, without Docker
 	npx tsx --test tools/*.test.ts

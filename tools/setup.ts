@@ -5,6 +5,9 @@ import type { Setup } from "./results.ts";
 
 type Container = keyof Setup["cpuPinning"];
 const containers: readonly Container[] = ["backend", "db", "k6"];
+/** The monitoring containers, which share their CPUs with each other and with the system. */
+const monitoringServices = ["prometheus", "grafana", "cadvisor"] as const;
+type Owner = Container | "monitoring";
 
 /**
  * Everything about the machine and the versions that a run's results depend on. Nothing in it
@@ -21,6 +24,7 @@ export function collectSetup(dataset: string): Setup {
       kernel: os.release(),
     },
     cpuPinning: cpuPinning(config),
+    monitoring: monitoringIsRunning(),
     versions: {
       repository: run("git", ["describe", "--always", "--dirty", "--abbrev=12"]),
       backend: run("git", ["-C", "backend", "rev-parse", "--short=12", "HEAD"]),
@@ -38,10 +42,14 @@ export function collectSetup(dataset: string): Setup {
  * to two containers. A container without CPUs isn't pinned, which is always allowed.
  */
 export function cpuPinningProblems(): string[] {
-  const pinning = cpuPinning(composeConfig());
-  const owners = new Map<number, Container>();
+  const config = composeConfig();
+  const pinning: Record<Owner, string | null> = {
+    ...cpuPinning(config),
+    monitoring: monitoringCpus(config),
+  };
+  const owners = new Map<number, Owner>();
   const problems: string[] = [];
-  for (const container of containers) {
+  for (const container of [...containers, "monitoring"] as const) {
     const cpus = parseCpuList(pinning[container] ?? "");
     for (const cpu of cpus) {
       const owner = owners.get(cpu);
@@ -66,14 +74,49 @@ export function cpuPinningProblems(): string[] {
 }
 
 interface ComposeConfig {
-  services: Partial<Record<Container, { image?: string; cpuset?: string }>>;
+  services: Partial<
+    Record<Container | (typeof monitoringServices)[number], { image?: string; cpuset?: string }>
+  >;
 }
 
 /** The Compose setup as Docker Compose resolves it, with `.env` and environment variables. */
 function composeConfig(): ComposeConfig {
   return JSON.parse(
-    run("docker", ["compose", "--profile", "k6", "config", "--format", "json"]),
+    run("docker", [
+      "compose",
+      "--profile",
+      "k6",
+      "--profile",
+      "monitoring",
+      "config",
+      "--format",
+      "json",
+    ]),
   ) as ComposeConfig;
+}
+
+/** The CPUs of the monitoring containers, or `null` if they aren't pinned. */
+function monitoringCpus(config: ComposeConfig): string | null {
+  const cpus = new Set(
+    monitoringServices.flatMap((service) => parseCpuList(config.services[service]?.cpuset ?? "")),
+  );
+  return cpus.size === 0 ? null : [...cpus].join(",");
+}
+
+/** Whether Prometheus is running, so that k6 sends it its metrics. */
+function monitoringIsRunning(): boolean {
+  return (
+    run("docker", [
+      "compose",
+      "--profile",
+      "monitoring",
+      "ps",
+      "--quiet",
+      "--status",
+      "running",
+      "prometheus",
+    ]) !== ""
+  );
 }
 
 function cpuPinning(config: ComposeConfig): Setup["cpuPinning"] {
@@ -114,6 +157,26 @@ function physicalCores(): number | null {
     cores.add(threads.join(","));
   }
   return cores.size;
+}
+
+/**
+ * The database queries that took the most time since the Dataset was last restored, from
+ * PostgreSQL's `pg_stat_statements`, as a table to read or as CSV.
+ */
+export function topQueries(format: "aligned" | "csv"): string {
+  return execFileSync(
+    "docker",
+    [
+      ...["compose", "exec", "-T", "db", "psql", "--username", "postgres", "--dbname", "postgres"],
+      ...["--quiet", "--no-psqlrc", "--set", "ON_ERROR_STOP=1"],
+      ...(format === "csv" ? ["--csv"] : []),
+    ],
+    {
+      encoding: "utf8",
+      input: readFileSync("docker/db/top-queries.sql", "utf8"),
+      stdio: ["pipe", "pipe", "inherit"],
+    },
+  );
 }
 
 function run(command: string, args: string[]): string {
