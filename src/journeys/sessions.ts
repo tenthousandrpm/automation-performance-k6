@@ -4,7 +4,7 @@ import { Counter } from "k6/metrics";
 import type { Scenario } from "k6/options";
 import type { ApiResponse } from "../clients/http.ts";
 import { getCurrentUser, logIn, logInAll } from "../clients/users.ts";
-import { datasetPassword, datasetUsers, userEmail } from "../data/dataset.ts";
+import { datasetPassword, readerEmails } from "../data/dataset.ts";
 import { checkResponse, hasText } from "./checks.ts";
 
 /** A user from the Dataset who is logged in. */
@@ -30,15 +30,7 @@ const logInAgainWithinSeconds = 15;
  * result to `currentSession()`.
  */
 export function logInVirtualUsers(): Session[] {
-  const count = maxVirtualUsers();
-  if (count > datasetUsers) {
-    throw new Error(
-      `The test can start ${String(count)} VUs, but the Dataset has only ${String(datasetUsers)} users.`,
-    );
-  }
-  // From the last user down: the first users are the most popular authors, so they would often
-  // open their own articles, and most readers aren't popular authors.
-  const emails = Array.from({ length: count }, (_, index) => userEmail(datasetUsers - index));
+  const emails = readerEmails(maxVirtualUsers());
   const responses = logInAll(emails.map((email) => ({ email, password: datasetPassword })));
   return responses.map((response, index) => toSession(response, emails[index] ?? ""));
 }

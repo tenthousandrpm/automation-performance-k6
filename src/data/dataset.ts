@@ -9,9 +9,21 @@ export const datasetUsers = 1_000;
 /** The password every user in the Dataset logs in with. */
 export const datasetPassword = "dataset-password";
 
-/** The email address user number `user` logs in with. */
-export function userEmail(user: number): string {
-  return `user-${String(user)}@example.com`;
+/**
+ * The email addresses of `count` different users who read and log in, from the least popular
+ * upwards: the most popular authors would often open their own articles, and most readers aren't
+ * popular authors.
+ */
+export function readerEmails(count: number): string[] {
+  if (count > datasetUsers) {
+    throw new Error(
+      `${String(count)} users are needed, but the Dataset has ${String(datasetUsers)}.`,
+    );
+  }
+  return Array.from(
+    { length: count },
+    (_, index) => `user-${String(datasetUsers - index)}@example.com`,
+  );
 }
 
 /** How many articles the Dataset holds. Writers can add more during a run. */
