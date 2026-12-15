@@ -3,6 +3,17 @@
  * generates it.
  */
 
+/** How many users the Dataset holds. They are numbered from 1, the most popular author. */
+export const datasetUsers = 1_000;
+
+/** The password every user in the Dataset logs in with. */
+export const datasetPassword = "dataset-password";
+
+/** The email address user number `user` logs in with. */
+export function userEmail(user: number): string {
+  return `user-${String(user)}@example.com`;
+}
+
 /** How many articles the Dataset holds. Writers can add more during a run. */
 export const datasetArticles = 10_000;
 

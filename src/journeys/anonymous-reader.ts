@@ -1,7 +1,7 @@
 import { getArticle, listArticles, listComments } from "../clients/articles.ts";
 import { listTags } from "../clients/tags.ts";
 import { datasetArticles, pickArticleSlug } from "../data/dataset.ts";
-import { checkResponse } from "./checks.ts";
+import { checkResponse, hasText } from "./checks.ts";
 
 /** A visitor without an account opens the home page, then reads an article and its comments. */
 export function anonymousReader(): void {
@@ -41,13 +41,4 @@ export function anonymousReader(): void {
     ({ comments }) =>
       Array.isArray(comments) && comments.every((comment) => hasText(comment, "body")),
   );
-}
-
-/** Whether `value` is an object in which every given field is a non-empty string. */
-function hasText<Field extends string>(
-  value: unknown,
-  ...fields: Field[]
-): value is Record<Field, string> {
-  const object = (value ?? {}) as Record<string, unknown>;
-  return fields.every((field) => typeof object[field] === "string" && object[field] !== "");
 }

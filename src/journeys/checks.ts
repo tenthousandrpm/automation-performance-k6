@@ -1,26 +1,36 @@
 import { check } from "k6";
 import type { ApiResponse } from "../clients/http.ts";
 
-type Body = Record<string, unknown>;
+export type Body = Record<string, unknown>;
 
 /**
  * Checks a response's status and main content. `hasContent` gets the parsed JSON object.
  * A body that can't be read is a failed check, not an exception, because k6 doesn't fail a run
  * for exceptions.
+ *
+ * Returns the parsed body if both checks passed, so that the Journey can continue with it.
  */
 export function checkResponse(
   response: ApiResponse,
   name: string,
   status: number,
   hasContent: (body: Body) => boolean,
-): void {
-  check(response, {
+): Body | undefined {
+  const body = parseObject(response.body);
+  const passed = check(response, {
     [`${name}: status is ${String(status)}`]: (r) => r.status === status,
-    [`${name}: has its main content`]: (r) => {
-      const body = parseObject(r.body);
-      return body !== undefined && hasContent(body);
-    },
+    [`${name}: has its main content`]: () => body !== undefined && hasContent(body),
   });
+  return passed ? body : undefined;
+}
+
+/** Whether `value` is an object in which every given field is a non-empty string. */
+export function hasText<Field extends string>(
+  value: unknown,
+  ...fields: Field[]
+): value is Record<Field, string> {
+  const object = (value ?? {}) as Record<string, unknown>;
+  return fields.every((field) => typeof object[field] === "string" && object[field] !== "");
 }
 
 function parseObject(text: string | null): Body | undefined {
