@@ -36,7 +36,9 @@ export function logInVirtualUsers(): Session[] {
       `The test can start ${String(count)} VUs, but the Dataset has only ${String(datasetUsers)} users.`,
     );
   }
-  const emails = Array.from({ length: count }, (_, index) => userEmail(index + 1));
+  // From the last user down: the first users are the most popular authors, so they would often
+  // open their own articles, and most readers aren't popular authors.
+  const emails = Array.from({ length: count }, (_, index) => userEmail(datasetUsers - index));
   const responses = logInAll(emails.map((email) => ({ email, password: datasetPassword })));
   return responses.map((response, index) => toSession(response, emails[index] ?? ""));
 }

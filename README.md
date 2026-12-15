@@ -73,7 +73,7 @@ The smoke test checks correctness, not speed. One failed check fails the run. It
 
 Favoriting an article or following an author twice is a known Backend Bug, so the logged-in reader does the opposite when the article is already favorited or the author already followed. It never follows its own user.
 
-Each k6 virtual user (VU) always uses the same Dataset user, and no other VU uses it at the same time. Checking a password is slow on purpose, so all of these users log in before the load starts, in `setup()`. Tokens last 5 minutes. A VU renews its token through `GET /user`, which returns a fresh one without checking the password, when less than 2 minutes are left. A user whose token is about to expire or already has logs in again.
+Each k6 virtual user (VU) always uses the same Dataset user, and no other VU uses it at the same time. Checking a password is slow on purpose, so all of these users log in before the load starts, in `setup()`. They are taken from `user-1000` downwards, because the first users are the most popular authors. k6 doesn't say in advance which VU will run which Journey, so `setup()` logs in a user for every VU, including those that only run the anonymous reader. Tokens last 5 minutes. A VU renews its token through `GET /user`, which returns a fresh one without checking the password, when less than 2 minutes are left. A user whose token is about to expire or already has logs in again.
 
 Logins and renewals are labelled with their own request groups, `login` and `token-renewal`, so that they don't count towards the other groups' Targets. Their load on the Backend is still real, so the `logins` and `token_renewals` counters show how many took place.
 
