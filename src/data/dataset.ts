@@ -9,13 +9,28 @@ export const datasetUsers = 1_000;
 /** The password every user in the Dataset logs in with. */
 export const datasetPassword = "dataset-password";
 
-/** The email address user number `user` logs in with. */
-export function userEmail(user: number): string {
-  return `user-${String(user)}@example.com`;
+/**
+ * The email addresses of `count` different users for the Journeys that log in, from the least
+ * popular upwards: the most popular authors would often open their own articles, and most visitors
+ * aren't popular authors.
+ */
+export function loggedInUserEmails(count: number): string[] {
+  if (count > datasetUsers) {
+    throw new Error(
+      `${String(count)} users must log in, one per VU, but the Dataset has only ${String(datasetUsers)}.`,
+    );
+  }
+  return Array.from(
+    { length: count },
+    (_, index) => `user-${String(datasetUsers - index)}@example.com`,
+  );
 }
 
 /** How many articles the Dataset holds. Writers can add more during a run. */
 export const datasetArticles = 10_000;
+
+/** How many tags the Dataset holds. */
+const datasetTags = 200;
 
 const popularitySpread = 20;
 
@@ -25,6 +40,16 @@ const popularitySpread = 20;
  */
 export function pickArticleSlug(): string {
   return `article-${String(pickRank(datasetArticles))}`;
+}
+
+/**
+ * One to three different tags from the Dataset for a new article, popular tags more often. Writers
+ * don't make up new tags, so the tag list keeps its size however long a run is.
+ */
+export function pickTagNames(): string[] {
+  const count = 1 + Math.floor(Math.random() * 3);
+  const ranks = new Set(Array.from({ length: count }, () => pickRank(datasetTags)));
+  return [...ranks].map((rank) => `tag-${String(rank)}`);
 }
 
 /** A random rank from 1, the most popular, to `count`. */

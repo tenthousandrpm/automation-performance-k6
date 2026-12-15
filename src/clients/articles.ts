@@ -49,3 +49,50 @@ export function unfavoriteArticle(slug: string, token: string): ApiResponse {
     token,
   });
 }
+
+/** What the Backend takes for a new article. */
+export interface NewArticle {
+  title: string;
+  description: string;
+  body: string;
+  tagList: string[];
+}
+
+/** The Backend makes the slug from the title. */
+export function createArticle(article: NewArticle, token: string): ApiResponse {
+  return send({
+    method: "POST",
+    path: "/articles",
+    endpoint: "POST /articles",
+    group: "write",
+    token,
+    body: { article },
+  });
+}
+
+/** Changes only the given fields, so the article keeps its slug unless the title changes. */
+export function updateArticle(
+  slug: string,
+  changes: Partial<NewArticle>,
+  token: string,
+): ApiResponse {
+  return send({
+    method: "PUT",
+    path: `/articles/${slug}`,
+    endpoint: "PUT /articles/{slug}",
+    group: "write",
+    token,
+    body: { article: changes },
+  });
+}
+
+export function addComment(slug: string, body: string, token: string): ApiResponse {
+  return send({
+    method: "POST",
+    path: `/articles/${slug}/comments`,
+    endpoint: "POST /articles/{slug}/comments",
+    group: "write",
+    token,
+    body: { comment: { body } },
+  });
+}

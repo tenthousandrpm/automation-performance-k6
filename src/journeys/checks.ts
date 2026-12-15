@@ -33,6 +33,22 @@ export function hasText<Field extends string>(
   return fields.every((field) => typeof object[field] === "string" && object[field] !== "");
 }
 
+/** The field `name` of `value`, or `undefined` if `value` isn't an object. */
+export function fieldOf(value: unknown, name: string): unknown {
+  return typeof value === "object" && value !== null
+    ? (value as Record<string, unknown>)[name]
+    : undefined;
+}
+
+/** Whether `value` is an object in which every given field is `true` or `false`. */
+export function hasBoolean<Field extends string>(
+  value: unknown,
+  ...fields: Field[]
+): value is Record<Field, boolean> {
+  const object = (value ?? {}) as Record<string, unknown>;
+  return fields.every((field) => typeof object[field] === "boolean");
+}
+
 function parseObject(text: string | null): Body | undefined {
   try {
     const value: unknown = JSON.parse(text ?? "");

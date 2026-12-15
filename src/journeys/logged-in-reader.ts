@@ -1,7 +1,7 @@
 import { favoriteArticle, getArticle, getFeed, unfavoriteArticle } from "../clients/articles.ts";
 import { followProfile, unfollowProfile } from "../clients/profiles.ts";
 import { pickArticleSlug } from "../data/dataset.ts";
-import { checkResponse, hasText } from "./checks.ts";
+import { checkResponse, fieldOf, hasBoolean, hasText } from "./checks.ts";
 import { currentSession, type Session } from "./sessions.ts";
 
 /** What the Journey needs from an article read by a logged-in user. */
@@ -66,18 +66,17 @@ export function loggedInReader(sessions: readonly Session[]): void {
     ({ profile }) =>
       hasText(profile, "username") &&
       profile.username === author.username &&
-      (profile as Record<string, unknown>)["following"] === !author.following,
+      hasBoolean(profile, "following") &&
+      profile.following === !author.following,
   );
 }
 
 function isArticleState(value: unknown): value is ArticleState {
-  if (!hasText(value, "slug")) {
-    return false;
-  }
-  const { favorited, author } = value as Record<string, unknown>;
+  const author = fieldOf(value, "author");
   return (
-    typeof favorited === "boolean" &&
+    hasText(value, "slug") &&
+    hasBoolean(value, "favorited") &&
     hasText(author, "username") &&
-    typeof (author as Record<string, unknown>)["following"] === "boolean"
+    hasBoolean(author, "following")
   );
 }
