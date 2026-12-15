@@ -13,7 +13,7 @@ type Owner = Container | "monitoring";
  * Everything about the machine and the versions that a run's results depend on. Nothing in it
  * names the machine or its user.
  */
-export function collectSetup(dataset: string): Setup {
+export function collectSetup(dataset: string, monitoring: boolean): Setup {
   const config = composeConfig();
   return {
     hardware: {
@@ -24,7 +24,7 @@ export function collectSetup(dataset: string): Setup {
       kernel: os.release(),
     },
     cpuPinning: cpuPinning(config),
-    monitoring: monitoringIsRunning(),
+    monitoring,
     versions: {
       repository: run("git", ["describe", "--always", "--dirty", "--abbrev=12"]),
       backend: run("git", ["-C", "backend", "rev-parse", "--short=12", "HEAD"]),
@@ -103,22 +103,6 @@ function monitoringCpus(config: ComposeConfig): string | null {
   return cpus.size === 0 ? null : [...cpus].join(",");
 }
 
-/** Whether Prometheus is running, so that k6 sends it its metrics. */
-function monitoringIsRunning(): boolean {
-  return (
-    run("docker", [
-      "compose",
-      "--profile",
-      "monitoring",
-      "ps",
-      "--quiet",
-      "--status",
-      "running",
-      "prometheus",
-    ]) !== ""
-  );
-}
-
 function cpuPinning(config: ComposeConfig): Setup["cpuPinning"] {
   const pinned = (container: Container) => {
     const cpuset = config.services[container]?.cpuset ?? "";
@@ -157,26 +141,6 @@ function physicalCores(): number | null {
     cores.add(threads.join(","));
   }
   return cores.size;
-}
-
-/**
- * The database queries that took the most time since the Dataset was last restored, from
- * PostgreSQL's `pg_stat_statements`, as a table to read or as CSV.
- */
-export function topQueries(format: "aligned" | "csv"): string {
-  return execFileSync(
-    "docker",
-    [
-      ...["compose", "exec", "-T", "db", "psql", "--username", "postgres", "--dbname", "postgres"],
-      ...["--quiet", "--no-psqlrc", "--set", "ON_ERROR_STOP=1"],
-      ...(format === "csv" ? ["--csv"] : []),
-    ],
-    {
-      encoding: "utf8",
-      input: readFileSync("docker/db/top-queries.sql", "utf8"),
-      stdio: ["pipe", "pipe", "inherit"],
-    },
-  );
 }
 
 function run(command: string, args: string[]): string {

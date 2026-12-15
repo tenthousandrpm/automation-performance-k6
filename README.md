@@ -138,8 +138,8 @@ Each run saves its results in `results/`: the Arrival Rate and Workload, Journey
 `make monitor` starts Prometheus, Grafana and cAdvisor at fixed versions. Open Grafana at <http://localhost:3002>: the dashboard "Backend during a run" opens without logging in, and shows while a test runs:
 
 - the p95 and p99 response times of each request group, over the last few seconds rather than since the start
-- requests per second and the share of failed responses in each request group
-- Journeys started and dropped per second, and how many VUs are busy
+- requests per second and the share of failed responses in each request group, also over the last few seconds
+- Journeys started and dropped per second, and how many k6 VUs are busy
 - the CPU and memory each container uses, from cAdvisor
 
 Changing the dashboard needs Grafana's admin login, `admin`/`admin` by default. Saved changes don't survive a restart: the dashboard comes from [`docker/monitoring/`](docker/monitoring/).

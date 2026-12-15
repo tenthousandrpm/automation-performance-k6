@@ -1,8 +1,9 @@
 /**
  * Commands around saved results. Run by make:
  * - `check-cpu-pinning`: stops if the configured CPU pinning can't be used
- * - `record <k6 summary> --rate <Journeys/s> --duration <k6 duration> --dataset <id>`: saves a load
- *   test's results in `results/`, then judges them
+ * - `record <k6 summary> --rate <Journeys/s> --duration <k6 duration> --dataset <id> [--monitoring]`:
+ *   saves a load test's results and its top database queries in `results/`, then judges them.
+ *   `--monitoring` says that k6 sent its metrics to Prometheus
  * - `judge <results file>`: judges saved results again
  * - `queries`: prints the database queries that took the most time since the last restore
  *
@@ -16,7 +17,8 @@ import { latencyTargets, workloadGroups } from "../src/targets.ts";
 import { workload } from "../src/workload.ts";
 import { measuredFromK6 } from "./k6-summary.ts";
 import type { SavedResults } from "./results.ts";
-import { collectSetup, cpuPinningProblems, topQueries } from "./setup.ts";
+import { topQueries } from "./queries.ts";
+import { collectSetup, cpuPinningProblems } from "./setup.ts";
 import { judge, type Outcome } from "./verdict.ts";
 
 const exitCodes: Record<Outcome, number> = { met: 0, missed: 1, invalid: 2 };
@@ -27,6 +29,7 @@ const { positionals, values } = parseArgs({
     rate: { type: "string" },
     duration: { type: "string" },
     dataset: { type: "string" },
+    monitoring: { type: "boolean", default: false },
   },
 });
 const [command, file] = positionals;
@@ -76,14 +79,19 @@ function record(summaryPath: string): string {
     arrivalRate,
     durationSeconds,
     workload,
-    setup: collectSetup(dataset),
+    setup: collectSetup(dataset, values.monitoring),
     measured: measuredFromK6(readFileSync(summaryPath, "utf8"), durationSeconds),
   };
   mkdirSync("results", { recursive: true });
   const path = `results/load-${results.finishedAt.replace(/:/g, "-").replace(/\.\d+Z$/, "Z")}.json`;
   writeFileSync(path, `${JSON.stringify(results, null, 2)}\n`);
-  // Statistics on the run's database queries, which are reset when the Dataset is restored.
-  writeFileSync(path.replace(/\.json$/, "-queries.csv"), topQueries("csv"));
+  // Statistics on the run's database queries, which are reset when the Dataset is restored. The
+  // run is judged even if they can't be saved.
+  try {
+    writeFileSync(path.replace(/\.json$/, "-queries.csv"), topQueries("csv"));
+  } catch (error) {
+    console.error(`Couldn't save the top database queries: ${String(error)}`);
+  }
   // It holds the tokens of the users that logged in.
   rmSync(summaryPath);
   return path;

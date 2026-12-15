@@ -108,9 +108,12 @@ def reset_query_statistics(server) -> None:
     The extension lives in the server's own database rather than the Backend's, so that the
     snapshot stays as the Backend's migrations made it. Its statistics cover every database.
     """
-    with server.cursor() as cursor:
-        cursor.execute("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
-        cursor.execute("SELECT pg_stat_statements_reset()")
+    try:
+        with server.cursor() as cursor:
+            cursor.execute("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+            cursor.execute("SELECT pg_stat_statements_reset()")
+    except psycopg2.errors.ObjectNotInPrerequisiteState:
+        sys.exit("PostgreSQL doesn't collect query statistics yet. Run make up to restart it.")
 
 
 def identify(server) -> None:

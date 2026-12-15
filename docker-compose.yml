@@ -1,6 +1,8 @@
 # Each container is pinned to its own CPU cores, with both hardware threads of a core in the same
 # container. The defaults suit the 8-core reference machine, where CPUs n and n+8 share a core.
 # `make up` checks the pinning against this machine's cores. An empty value means not pinned.
+x-monitoring-cpuset: &monitoring-cpuset "${MONITORING_CPUSET-0,6,7,8,14,15}"
+
 services:
   db:
     image: postgres:18.7
@@ -82,7 +84,7 @@ services:
   # use, which it shares with the system. Its ports are only published on this machine.
   prometheus:
     image: prom/prometheus:v3.16.0
-    cpuset: "${MONITORING_CPUSET-0,6,7,8,14,15}"
+    cpuset: *monitoring-cpuset
     profiles: [monitoring]
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -106,7 +108,7 @@ services:
   # CPU and memory per container.
   cadvisor:
     image: ghcr.io/google/cadvisor:v0.61.1
-    cpuset: "${MONITORING_CPUSET-0,6,7,8,14,15}"
+    cpuset: *monitoring-cpuset
     profiles: [monitoring]
     command:
       - --docker_only
@@ -126,7 +128,7 @@ services:
 
   grafana:
     image: grafana/grafana:13.3.3
-    cpuset: "${MONITORING_CPUSET-0,6,7,8,14,15}"
+    cpuset: *monitoring-cpuset
     profiles: [monitoring]
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3002}:3000"
