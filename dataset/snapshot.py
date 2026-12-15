@@ -1,4 +1,4 @@
-"""Saves the Dataset as a snapshot, and restores the Backend's database from it.
+"""Saves the Dataset as a snapshot, restores the Backend's database from it, and identifies it.
 
 The snapshot is a second database on the same PostgreSQL server. PostgreSQL copies it file by
 file, so a restore is fast and every run starts from the same table layout and statistics.
@@ -35,15 +35,17 @@ NEW_LIVE = f"{LIVE}_new"
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["save", "restore"])
+    parser.add_argument("command", choices=["save", "restore", "identify"])
     command = parser.parse_args().command
 
     server = connect("postgres")
     try:
         if command == "save":
             save(server)
-        else:
+        elif command == "restore":
             restore(server)
+        else:
+            identify(server)
     finally:
         server.close()
 
@@ -97,6 +99,14 @@ def restore(server) -> None:
     drop(server, LIVE)
     execute(server, "ALTER DATABASE {} RENAME TO {}", NEW_LIVE, LIVE)
     print(f"Restored Dataset {saved['dataset']} in {time.monotonic() - started:.1f} s")
+
+
+def identify(server) -> None:
+    """Prints only the identifier of the snapshot's Dataset, so that results can record it."""
+    saved = describe_snapshot(server)
+    if saved is None:
+        sys.exit("There is no snapshot yet. Run make restore first.")
+    print(saved["dataset"])
 
 
 def connect(database: str):

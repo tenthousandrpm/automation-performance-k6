@@ -1,0 +1,9 @@
+// Node code: the verdict on saved results and the commands around it. It shares the Targets and
+// the Workload with the k6 code, which is why it can't use the root config's k6 globals.
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["."]
+}

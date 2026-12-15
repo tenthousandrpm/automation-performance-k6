@@ -14,7 +14,9 @@ export interface Session {
   token: string;
 }
 
-// Logins and renewals add real load to the Backend, so a run shows how many took place.
+// Logins and renewals add real load to the Backend, so a run shows how many took place. Logins
+// before the load are counted apart, so that they don't count as part of it.
+const setupLogins = new Counter("setup_logins");
 const logins = new Counter("logins");
 const tokenRenewals = new Counter("token_renewals");
 
@@ -32,6 +34,7 @@ const logInAgainWithinSeconds = 15;
 export function logInVirtualUsers(): Session[] {
   const emails = loggedInUserEmails(maxVirtualUsers());
   const responses = logInAll(emails.map((email) => ({ email, password: datasetPassword })));
+  setupLogins.add(responses.length);
   return responses.map((response, index) => toSession(response, emails[index] ?? ""));
 }
 
@@ -50,6 +53,7 @@ export function currentSession(sessions: readonly Session[]): Session {
   }
   const secondsLeft = expiresAt(session.token) - Date.now() / 1000;
   if (secondsLeft < logInAgainWithinSeconds) {
+    logins.add(1);
     session = toSession(logIn({ email: session.email, password: datasetPassword }), session.email);
   } else if (secondsLeft < renewWithinSeconds) {
     session = renew(session);
@@ -58,7 +62,6 @@ export function currentSession(sessions: readonly Session[]): Session {
 }
 
 function toSession(response: ApiResponse, email: string): Session {
-  logins.add(1);
   const body = checkResponse(response, "login", 200, ({ user }) =>
     hasText(user, "username", "token"),
   );

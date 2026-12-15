@@ -1,0 +1,71 @@
+import { groupMetrics, type JudgedGroup, workloadGroups } from "../src/targets.ts";
+import type { GroupResult, Measured } from "./results.ts";
+
+/**
+ * The parts of k6's summary export (`--summary-export`) that the results need. The export also
+ * holds `setup_data`, which contains tokens, so it is never saved as it is.
+ */
+interface K6Summary {
+  metrics: Record<string, Record<string, number> | undefined>;
+}
+
+/**
+ * What a run measured, from k6's summary export. The rates are per second of the load itself,
+ * because k6's own rates also count the time `setup()` took.
+ */
+export function measuredFromK6(summaryJson: string, durationSeconds: number): Measured {
+  const { metrics } = JSON.parse(summaryJson) as K6Summary;
+  // k6 leaves out counters that never counted anything.
+  const count = (metric: string) => metrics[metric]?.["count"] ?? 0;
+
+  const journeys = count("iterations");
+  // Logins before the load aren't part of it.
+  const requests = count("http_reqs") - count("setup_logins");
+  const groups: Measured["groups"] = {};
+  for (const group of workloadGroups) {
+    const result = groupResult(metrics, group);
+    if (result !== undefined) {
+      groups[group] = result;
+    }
+  }
+  return {
+    journeys,
+    journeysPerSecond: round(journeys / durationSeconds),
+    droppedJourneys: count("dropped_iterations"),
+    requests,
+    requestsPerSecond: round(requests / durationSeconds),
+    logins: count("logins"),
+    tokenRenewals: count("token_renewals"),
+    groups,
+  };
+}
+
+function groupResult(metrics: K6Summary["metrics"], group: JudgedGroup): GroupResult | undefined {
+  const keys = groupMetrics(group);
+  const durations = metrics[keys.duration];
+  const failures = metrics[keys.failures];
+  if (durations === undefined || failures === undefined) {
+    return undefined;
+  }
+  // A rate's "passes" are the values that were true: here, the responses that failed.
+  const failed = failures["passes"] ?? 0;
+  const passed = failures["fails"] ?? 0;
+  return {
+    requests: failed + passed,
+    failures: failed,
+    p95: round(percentile(durations, "p(95)")),
+    p99: round(percentile(durations, "p(99)")),
+  };
+}
+
+function percentile(durations: Record<string, number>, name: string): number {
+  const value = durations[name];
+  if (value === undefined) {
+    throw new Error(`k6 didn't report ${name}. Is it in the test's summaryTrendStats?`);
+  }
+  return value;
+}
+
+function round(value: number): number {
+  return Math.round(value * 100) / 100;
+}

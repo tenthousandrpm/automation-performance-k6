@@ -1,5 +1,9 @@
 import { check } from "k6";
-import type { ApiResponse } from "../clients/http.ts";
+import { Rate } from "k6/metrics";
+import { type ApiResponse, requestGroupOf } from "../clients/http.ts";
+import { failureMetric } from "../targets.ts";
+
+const failures = new Rate(failureMetric);
 
 export type Body = Record<string, unknown>;
 
@@ -7,6 +11,8 @@ export type Body = Record<string, unknown>;
  * Checks a response's status and main content. `hasContent` gets the parsed JSON object.
  * A body that can't be read is a failed check, not an exception, because k6 doesn't fail a run
  * for exceptions.
+ *
+ * Either failed check makes the response count as one failure in its request group.
  *
  * Returns the parsed body if both checks passed, so that the Journey can continue with it.
  */
@@ -21,6 +27,7 @@ export function checkResponse(
     [`${name}: status is ${String(status)}`]: (r) => r.status === status,
     [`${name}: has its main content`]: () => body !== undefined && hasContent(body),
   });
+  failures.add(!passed, { request_group: requestGroupOf(response) });
   return passed ? body : undefined;
 }
 

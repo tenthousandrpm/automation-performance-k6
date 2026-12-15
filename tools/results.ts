@@ -1,0 +1,58 @@
+import type { JudgedGroup } from "../src/targets.ts";
+
+/**
+ * What a run saves: what was measured, and everything needed to know what it measured. Nothing in
+ * it names the machine or its user.
+ */
+export interface SavedResults {
+  test: "load";
+  finishedAt: string;
+  /** Journeys started per second. */
+  arrivalRate: number;
+  durationSeconds: number;
+  /** Each Journey's share of the Arrival Rate. */
+  workload: Record<string, number>;
+  setup: Setup;
+  measured: Measured;
+}
+
+export interface Setup {
+  hardware: {
+    cpu: string;
+    /** Physical cores, or `null` where the machine doesn't say. */
+    cores: number | null;
+    /** Hardware threads. */
+    threads: number;
+    memoryGiB: number;
+    kernel: string;
+  };
+  /** The CPUs each container may use, or `null` if it isn't pinned. */
+  cpuPinning: Record<"backend" | "db" | "k6", string | null>;
+  versions: Record<string, string>;
+  /** The identifier of the Dataset the run started from. */
+  dataset: string;
+}
+
+export interface Measured {
+  journeys: number;
+  journeysPerSecond: number;
+  /** Journeys k6 couldn't start on time. */
+  droppedJourneys: number;
+  /** Every request sent during the load, including logins and token renewals. */
+  requests: number;
+  requestsPerSecond: number;
+  /** Logins during the load, not counting those before it. */
+  logins: number;
+  tokenRenewals: number;
+  /** The judged request groups. A group without requests is missing. */
+  groups: Partial<Record<JudgedGroup, GroupResult>>;
+}
+
+export interface GroupResult {
+  requests: number;
+  /** Responses with the wrong status or without their main content. */
+  failures: number;
+  /** Response times in milliseconds. */
+  p95: number;
+  p99: number;
+}
