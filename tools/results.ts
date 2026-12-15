@@ -1,4 +1,5 @@
 import type { JudgedGroup } from "../src/targets.ts";
+import type { JourneyName } from "../src/workload.ts";
 
 /**
  * What a run saves: what was measured, and everything needed to know what it measured. Nothing in
@@ -11,11 +12,12 @@ export interface SavedResults {
   arrivalRate: number;
   durationSeconds: number;
   /** Each Journey's share of the Arrival Rate. */
-  workload: Record<string, number>;
+  workload: Record<JourneyName, number>;
   setup: Setup;
   measured: Measured;
 }
 
+/** What a run's results depend on besides the Backend's own code. */
 export interface Setup {
   hardware: {
     cpu: string;
@@ -33,11 +35,16 @@ export interface Setup {
   dataset: string;
 }
 
+/** What k6 measured during the load, not counting `setup()`. */
 export interface Measured {
   journeys: number;
   journeysPerSecond: number;
   /** Journeys k6 couldn't start on time. */
   droppedJourneys: number;
+  /** The VUs k6 had for starting Journeys. */
+  virtualUsers: number;
+  /** The most VUs that were busy with a Journey at once. */
+  mostBusyVirtualUsers: number;
   /** Every request sent during the load, including logins and token renewals. */
   requests: number;
   requestsPerSecond: number;
@@ -48,6 +55,7 @@ export interface Measured {
   groups: Partial<Record<JudgedGroup, GroupResult>>;
 }
 
+/** What k6 measured for one request group. */
 export interface GroupResult {
   requests: number;
   /** Responses with the wrong status or without their main content. */

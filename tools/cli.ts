@@ -6,7 +6,7 @@
  * - `judge <results file>`: judges saved results again
  *
  * After judging, the exit code is 0 if the Targets were met, 1 if one was missed and 2 if the run
- * is invalid.
+ * is invalid. A command that couldn't do its work exits with 3.
  */
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -106,7 +106,7 @@ function report(path: string): number {
     "",
     `Load test: ${String(results.arrivalRate)} Journeys/s for ${String(results.durationSeconds)} s, Dataset ${results.setup.dataset}`,
     `Measured: ${String(measured.journeysPerSecond)} Journeys/s, ${String(measured.requestsPerSecond)} requests/s, ` +
-      `${String(measured.droppedJourneys)} Journeys dropped, ${String(measured.logins)} logins and ` +
+      `${String(measured.droppedJourneys)} Journeys dropped, at most ${String(measured.mostBusyVirtualUsers)} of ${String(measured.virtualUsers)} VUs busy, ${String(measured.logins)} logins and ` +
       `${String(measured.tokenRenewals)} token renewals during the load`,
     "",
     ...table([["Request group", "Requests", "Failed", "p95 (Target)", "p99 (Target)"], ...rows]),

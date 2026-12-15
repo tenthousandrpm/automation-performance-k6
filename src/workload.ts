@@ -2,7 +2,7 @@
  * The Workload: each Journey's share of the Arrival Rate. It is an assumption, because there is no
  * real traffic to copy. The keys are the names of the Journey functions a test exports.
  *
- * Pure TypeScript without k6 imports, so that saved results can record it.
+ * It only imports k6's types, which disappear when it runs, so that saved results can record it.
  */
 
 import type { Scenario } from "k6/options";
@@ -13,6 +13,7 @@ export const workload = {
   writer: 0.1,
 } as const;
 
+/** The name of a Journey in the Workload, which is also the function a test exports for it. */
 export type JourneyName = keyof typeof workload;
 
 /**

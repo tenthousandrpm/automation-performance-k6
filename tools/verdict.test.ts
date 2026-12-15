@@ -6,7 +6,7 @@ import type { GroupResult, SavedResults } from "./results.ts";
 import { judge } from "./verdict.ts";
 
 function savedRun(name: string): SavedResults {
-  const url = new URL(`fixtures/${name}.json`, import.meta.url);
+  const url = new URL(`saved-results/${name}.json`, import.meta.url);
   return JSON.parse(readFileSync(url, "utf8")) as SavedResults;
 }
 
@@ -54,13 +54,37 @@ describe("judging a load test", () => {
     assert.equal(verdict.outcome, "met");
   });
 
-  it("is invalid when k6 couldn't start every Journey on time, even if a Target was missed", () => {
+  it("is invalid when k6 dropped Journeys while it had VUs free, even if a Target was missed", () => {
     const results = withGroup("article-list", { p95: 950 });
     results.measured.droppedJourneys = 12;
+    results.measured.mostBusyVirtualUsers = 40;
     const verdict = judge(results);
     assert.equal(verdict.outcome, "invalid");
     assert.deepEqual(verdict.problems, [
-      "k6 couldn't keep up with the Arrival Rate: 12 Journeys didn't start on time",
+      "k6 couldn't keep up with the Arrival Rate: 12 Journeys didn't start on time, although only 40 of its 100 VUs were busy",
+    ]);
+  });
+
+  it("misses the Targets when Journeys were dropped because the Backend kept every VU busy", () => {
+    const results = withGroup("article-list", { p95: 950 });
+    results.measured.droppedJourneys = 12;
+    results.measured.mostBusyVirtualUsers = 100;
+    const verdict = judge(results);
+    assert.equal(verdict.outcome, "missed");
+    assert.deepEqual(verdict.problems, [
+      "article-list: p95 is 950 ms, the Target is 400 ms",
+      "12 Journeys didn't start on time, because the Backend was slow enough to keep all 100 VUs busy",
+    ]);
+  });
+
+  it("is invalid when every VU was busy and Journeys were dropped, but no Target was missed", () => {
+    const results = savedRun("targets-met");
+    results.measured.droppedJourneys = 12;
+    results.measured.mostBusyVirtualUsers = 100;
+    const verdict = judge(results);
+    assert.equal(verdict.outcome, "invalid");
+    assert.deepEqual(verdict.problems, [
+      "k6 couldn't keep up with the Arrival Rate: 12 Journeys didn't start on time, although every Target was met",
     ]);
   });
 

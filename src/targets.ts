@@ -13,6 +13,10 @@ export interface LatencyTarget {
   p99: number;
 }
 
+/**
+ * Per request group. Login has a Target for the login test. A test with the Workload doesn't judge
+ * it, see `workloadGroups`.
+ */
 export const latencyTargets = {
   "simple-read": { p95: 200, p99: 500 },
   "article-list": { p95: 400, p99: 1_000 },
@@ -30,6 +34,7 @@ export const maxFailureRate = 0.001;
  */
 export const workloadGroups = ["article-list", "simple-read", "write"] as const;
 
+/** A request group that a test with the Workload is judged on. */
 export type JudgedGroup = (typeof workloadGroups)[number];
 
 /**

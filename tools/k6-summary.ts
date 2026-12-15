@@ -32,6 +32,9 @@ export function measuredFromK6(summaryJson: string, durationSeconds: number): Me
     journeys,
     journeysPerSecond: round(journeys / durationSeconds),
     droppedJourneys: count("dropped_iterations"),
+    virtualUsers: metrics["vus_max"]?.["max"] ?? 0,
+    // Sampled every second, so a short moment with every VU busy may not show.
+    mostBusyVirtualUsers: metrics["vus"]?.["max"] ?? 0,
     requests,
     requestsPerSecond: round(requests / durationSeconds),
     logins: count("logins"),

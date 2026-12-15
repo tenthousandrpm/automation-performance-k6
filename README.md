@@ -119,13 +119,13 @@ Each request group is judged against its Targets:
 | `article-list` | Article lists and the feed                             | 400 ms | 1 s    |
 | `write`        | Publishing, editing, commenting, favoriting, following | 500 ms | 1 s    |
 
-Fewer than 0.1% of a group's requests may fail, and a response with the wrong status or without its main content counts as failed. Logins and token renewals aren't judged. The Targets were chosen before measuring, and they are not relaxed because the Backend misses them.
+Fewer than 0.1% of a group's requests may fail, and a response with the wrong status or without its main content counts as failed. Token renewals have no Target. Logins have one (p95 1 s, p99 2 s), but the load test doesn't judge them, because they happen mostly before the load, all at once. The login test will. The Targets were chosen before measuring, and they are not relaxed because the Backend misses them.
 
 A run has one of three outcomes:
 
 - **Targets met**: `make load` succeeds.
-- **Targets missed**: `make load` fails and names each request group that missed a Target, and by how much.
-- **Run invalid**: k6 couldn't start every Journey on time, so the Backend didn't get the intended load and slow responses might be k6's fault. It also fails `make load`. A judged request group without requests makes a run invalid too.
+- **Targets missed**: `make load` fails and names each request group that missed a Target, and by how much. If the Backend was so slow that every VU was busy and Journeys couldn't start on time, that is a missed Target too.
+- **Run invalid**: k6 couldn't start every Journey on time although it had VUs free, or every Target was met anyway. Then k6 itself couldn't keep up, the Backend didn't get the intended load, and slow responses might be k6's fault. It also fails `make load`. A judged request group without requests makes a run invalid too.
 
 k6 shows the Targets as thresholds at the end of a run. The outcome itself comes from the verdict logic in [`tools/`](tools/), which reads the saved results without k6 or Docker. `make test` tests it on saved results, in CI too.
 

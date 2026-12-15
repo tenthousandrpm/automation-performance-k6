@@ -26,6 +26,8 @@
     "journeys": 6000,
     "journeysPerSecond": 10,
     "droppedJourneys": 0,
+    "virtualUsers": 100,
+    "mostBusyVirtualUsers": 14,
     "requests": 22850,
     "requestsPerSecond": 38.08,
     "logins": 0,

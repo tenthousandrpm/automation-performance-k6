@@ -1,5 +1,10 @@
-import { latencyTargets, maxFailureRate, workloadGroups } from "../src/targets.ts";
-import type { GroupResult, SavedResults } from "./results.ts";
+import {
+  type JudgedGroup,
+  latencyTargets,
+  maxFailureRate,
+  workloadGroups,
+} from "../src/targets.ts";
+import type { GroupResult, Measured, SavedResults } from "./results.ts";
 
 /**
  * - `met`: every judged request group met its Targets
@@ -8,6 +13,7 @@ import type { GroupResult, SavedResults } from "./results.ts";
  */
 export type Outcome = "met" | "missed" | "invalid";
 
+/** A run's outcome, and why. */
 export interface Verdict {
   outcome: Outcome;
   /** Why the run missed the Targets or is invalid, each naming the request group if there is one. */
@@ -15,34 +21,66 @@ export interface Verdict {
 }
 
 /**
- * Decides a run's outcome from its saved results. A run is judged on the Targets only if it is
- * valid: when k6 couldn't keep up with the Arrival Rate, slow responses might be k6's fault.
+ * Decides a run's outcome from its saved results.
+ *
+ * Journeys that didn't start on time have two possible causes. If every VU was busy and a Target
+ * was missed, the Backend was too slow to finish Journeys, which is a missed Target. Otherwise k6
+ * itself couldn't keep up with the Arrival Rate, and slow responses might be its fault, so the run
+ * is invalid.
  */
-export function judge(results: SavedResults): Verdict {
-  const invalid = invalidity(results);
-  if (invalid.length > 0) {
-    return { outcome: "invalid", problems: invalid };
-  }
-  const missed = workloadGroups.flatMap((group) => {
-    const measured = results.measured.groups[group];
-    return measured === undefined ? [] : missedTargets(group, measured);
-  });
-  return { outcome: missed.length > 0 ? "missed" : "met", problems: missed };
-}
-
-function invalidity({ measured }: SavedResults): string[] {
-  const problems = workloadGroups
+export function judge({ measured }: SavedResults): Verdict {
+  const unmeasured = workloadGroups
     .filter((group) => (measured.groups[group]?.requests ?? 0) === 0)
     .map((group) => `${group}: no requests were measured`);
-  if (measured.droppedJourneys > 0) {
-    problems.unshift(
-      `k6 couldn't keep up with the Arrival Rate: ${String(measured.droppedJourneys)} Journeys didn't start on time`,
-    );
+  if (unmeasured.length > 0) {
+    return { outcome: "invalid", problems: unmeasured };
   }
-  return problems;
+  const missed = workloadGroups.flatMap((group) => {
+    const result = measured.groups[group];
+    return result === undefined ? [] : missedTargets(group, result);
+  });
+  return (
+    judgeDroppedJourneys(measured, missed) ?? {
+      outcome: missed.length > 0 ? "missed" : "met",
+      problems: missed,
+    }
+  );
 }
 
-function missedTargets(group: (typeof workloadGroups)[number], measured: GroupResult): string[] {
+/** The verdict when Journeys were dropped, given the Targets that were missed. */
+function judgeDroppedJourneys(
+  { droppedJourneys: count, virtualUsers, mostBusyVirtualUsers }: Measured,
+  missed: string[],
+): Verdict | undefined {
+  if (count === 0) {
+    return undefined;
+  }
+  const journeys = `${String(count)} Journeys didn't start on time`;
+  const keptUp = "k6 couldn't keep up with the Arrival Rate";
+  if (mostBusyVirtualUsers < virtualUsers) {
+    return {
+      outcome: "invalid",
+      problems: [
+        `${keptUp}: ${journeys}, although only ${String(mostBusyVirtualUsers)} of its ${String(virtualUsers)} VUs were busy`,
+      ],
+    };
+  }
+  if (missed.length === 0) {
+    return {
+      outcome: "invalid",
+      problems: [`${keptUp}: ${journeys}, although every Target was met`],
+    };
+  }
+  return {
+    outcome: "missed",
+    problems: [
+      ...missed,
+      `${journeys}, because the Backend was slow enough to keep all ${String(virtualUsers)} VUs busy`,
+    ],
+  };
+}
+
+function missedTargets(group: JudgedGroup, measured: GroupResult): string[] {
   const target = latencyTargets[group];
   const problems = (["p95", "p99"] as const)
     .filter((percentile) => measured[percentile] > target[percentile])
