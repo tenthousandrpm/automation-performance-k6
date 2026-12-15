@@ -29,6 +29,9 @@ export function readerEmails(count: number): string[] {
 /** How many articles the Dataset holds. Writers can add more during a run. */
 export const datasetArticles = 10_000;
 
+/** How many tags the Dataset holds. */
+const datasetTags = 200;
+
 const popularitySpread = 20;
 
 /**
@@ -37,6 +40,16 @@ const popularitySpread = 20;
  */
 export function pickArticleSlug(): string {
   return `article-${String(pickRank(datasetArticles))}`;
+}
+
+/**
+ * One to three different tags from the Dataset for a new article, popular tags more often. Writers
+ * don't make up new tags, so the tag list keeps its size however long a run is.
+ */
+export function pickTagNames(): string[] {
+  const count = 1 + Math.floor(Math.random() * 3);
+  const ranks = new Set(Array.from({ length: count }, () => pickRank(datasetTags)));
+  return [...ranks].map((rank) => `tag-${String(rank)}`);
 }
 
 /** A random rank from 1, the most popular, to `count`. */

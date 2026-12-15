@@ -2,6 +2,7 @@ import type { Options } from "k6/options";
 import { anonymousReader } from "../journeys/anonymous-reader.ts";
 import { loggedInReader } from "../journeys/logged-in-reader.ts";
 import { logInVirtualUsers } from "../journeys/sessions.ts";
+import { writer } from "../journeys/writer.ts";
 
 // One minute by default. A run longer than 5 minutes, such as `make smoke DURATION=6m`, also checks
 // that tokens are renewed before they expire.
@@ -26,6 +27,14 @@ export const options: Options = {
       duration,
       preAllocatedVUs: 5,
     },
+    writer: {
+      executor: "constant-arrival-rate",
+      exec: "writer",
+      rate: 1,
+      timeUnit: "1s",
+      duration,
+      preAllocatedVUs: 5,
+    },
   },
   thresholds: {
     checks: ["rate==1"],
@@ -37,4 +46,4 @@ export function setup() {
   return logInVirtualUsers();
 }
 
-export { anonymousReader, loggedInReader };
+export { anonymousReader, loggedInReader, writer };
