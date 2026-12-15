@@ -50,7 +50,7 @@ export function unfavoriteArticle(slug: string, token: string): ApiResponse {
   });
 }
 
-/** What a writer sends for a new article. */
+/** What the Backend takes for a new article. */
 export interface NewArticle {
   title: string;
   description: string;

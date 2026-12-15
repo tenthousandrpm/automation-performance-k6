@@ -4,7 +4,7 @@ import { Counter } from "k6/metrics";
 import type { Scenario } from "k6/options";
 import type { ApiResponse } from "../clients/http.ts";
 import { getCurrentUser, logIn, logInAll } from "../clients/users.ts";
-import { datasetPassword, readerEmails } from "../data/dataset.ts";
+import { datasetPassword, loggedInUserEmails } from "../data/dataset.ts";
 import { checkResponse, hasText } from "./checks.ts";
 
 /** A user from the Dataset who is logged in. */
@@ -30,7 +30,7 @@ const logInAgainWithinSeconds = 15;
  * result to `currentSession()`.
  */
 export function logInVirtualUsers(): Session[] {
-  const emails = readerEmails(maxVirtualUsers());
+  const emails = loggedInUserEmails(maxVirtualUsers());
   const responses = logInAll(emails.map((email) => ({ email, password: datasetPassword })));
   return responses.map((response, index) => toSession(response, emails[index] ?? ""));
 }

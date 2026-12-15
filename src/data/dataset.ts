@@ -10,14 +10,14 @@ export const datasetUsers = 1_000;
 export const datasetPassword = "dataset-password";
 
 /**
- * The email addresses of `count` different users who read and log in, from the least popular
- * upwards: the most popular authors would often open their own articles, and most readers aren't
- * popular authors.
+ * The email addresses of `count` different users for the Journeys that log in, from the least
+ * popular upwards: the most popular authors would often open their own articles, and most visitors
+ * aren't popular authors.
  */
-export function readerEmails(count: number): string[] {
+export function loggedInUserEmails(count: number): string[] {
   if (count > datasetUsers) {
     throw new Error(
-      `${String(count)} users are needed, but the Dataset has ${String(datasetUsers)}.`,
+      `${String(count)} users must log in, one per VU, but the Dataset has only ${String(datasetUsers)}.`,
     );
   }
   return Array.from(

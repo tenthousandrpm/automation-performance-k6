@@ -1,8 +1,17 @@
 import exec from "k6/execution";
 import { addComment, createArticle, type NewArticle, updateArticle } from "../clients/articles.ts";
 import { pickTagNames } from "../data/dataset.ts";
-import { checkResponse, hasText } from "./checks.ts";
+import { checkResponse, fieldOf, hasText } from "./checks.ts";
 import { currentSession, type Session } from "./sessions.ts";
+
+/** What the Journey needs from an article it wrote. */
+interface WrittenArticle {
+  slug: string;
+  title: string;
+  body: string;
+  tagList: string[];
+  author: { username: string };
+}
 
 /**
  * A visitor with an account publishes an article, edits it and comments on it. Pass it the sessions
@@ -26,6 +35,7 @@ export function writer(sessions: readonly Session[]): void {
       article.slug.endsWith(id) &&
       article.title === draft.title &&
       article.body === draft.body &&
+      draft.tagList.every((tag) => article.tagList.includes(tag)) &&
       article.author.username === username,
   );
   const article = published?.["article"];
@@ -48,7 +58,7 @@ export function writer(sessions: readonly Session[]): void {
 
   const comment = "Thanks for reading. Questions are welcome below.";
   checkResponse(addComment(slug, comment, token), "comment", 201, ({ comment: added }) => {
-    const author = (added as { author?: unknown } | undefined)?.author;
+    const author = fieldOf(added, "author");
     return (
       hasText(added, "body") &&
       added.body === comment &&
@@ -58,17 +68,14 @@ export function writer(sessions: readonly Session[]): void {
   });
 }
 
-/** What the Journey needs from an article it wrote. */
-interface WrittenArticle {
-  slug: string;
-  title: string;
-  body: string;
-  author: { username: string };
-}
-
 function isWrittenArticle(value: unknown): value is WrittenArticle {
-  const author = (value as { author?: unknown } | undefined)?.author;
-  return hasText(value, "slug", "title", "body") && hasText(author, "username");
+  const tagList = fieldOf(value, "tagList");
+  return (
+    hasText(value, "slug", "title", "body") &&
+    Array.isArray(tagList) &&
+    tagList.every((tag) => typeof tag === "string") &&
+    hasText(fieldOf(value, "author"), "username")
+  );
 }
 
 /**
