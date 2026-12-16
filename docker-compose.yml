@@ -58,6 +58,10 @@ services:
       start_interval: 1s
       interval: 30s
       timeout: 5s
+      # The login test's last Steps overload the Backend on purpose, and checks then wait longer
+      # than their timeout for about 2 minutes. Only 10 failed checks in a row, 5 minutes, make it
+      # unhealthy, so that the next `make up` doesn't refuse to start a test straight after.
+      retries: 10
 
   k6:
     image: grafana/k6:2.4.0

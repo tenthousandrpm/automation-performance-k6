@@ -13,6 +13,11 @@ LOAD_DURATION = $(or $(DURATION),10m)
 FIRST_RATE ?= 10
 RATE_INCREASE ?= 10
 MAX_RATE ?= 100
+# The login test's first Step and how much each of its 10 Steps of 30 s adds, in logins per second.
+# A login takes about 0.2 s of one CPU, so the Backend's 4 CPUs on the reference machine handle
+# about 20 at most.
+LOGIN_FIRST_RATE ?= 2
+LOGIN_RATE_INCREASE ?= 2
 # The Regression check refuses a setup that differs from the Baseline's, unless ACCEPT_DIFFERENT_SETUP=1.
 ACCEPT_SETUP = $(if $(ACCEPT_DIFFERENT_SETUP),--accept-different-setup)
 # While monitoring runs, k6 also sends its metrics to Prometheus, and its CPU pinning is checked
@@ -20,7 +25,7 @@ ACCEPT_SETUP = $(if $(ACCEPT_DIFFERENT_SETUP),--accept-different-setup)
 MONITORING = $(shell docker compose --profile monitoring ps --quiet --status running prometheus 2>/dev/null)
 K6_OUT = $(if $(MONITORING),--out experimental-prometheus-rw)
 
-.PHONY: help setup up down monitor restore snapshot smoke load capacity judge regression compare baseline variation queries test lint format
+.PHONY: help setup up down monitor restore snapshot smoke load capacity login judge regression compare baseline variation queries test lint format
 
 help: ## Show the available commands
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -59,6 +64,12 @@ load: up restore ## Run the Workload at Normal Load (RATE=14) for DURATION (10m)
 capacity: up restore ## Raise the Arrival Rate every 2 minutes until a Target is missed, and report Capacity
 	@dataset=$$($(DATASET) identify) || exit $$?; \
 	npx tsx tools/cli.ts capacity --first-rate $(FIRST_RATE) --rate-increase $(RATE_INCREASE) --max-rate $(MAX_RATE) \
+		--dataset "$$dataset" $(if $(K6_OUT),--monitoring)
+
+# Restores the Dataset, so that the saved database queries cover only the logins.
+login: up restore ## Start logins alone at a rate that rises every 30 s for 5 minutes, and report the highest within the Target
+	@dataset=$$($(DATASET) identify) || exit $$?; \
+	npx tsx tools/cli.ts login --first-rate $(LOGIN_FIRST_RATE) --rate-increase $(LOGIN_RATE_INCREASE) \
 		--dataset "$$dataset" $(if $(K6_OUT),--monitoring)
 
 judge: ## Judge saved results again: make judge RESULTS=results/load-....json

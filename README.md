@@ -4,7 +4,7 @@
 
 Performance tests in TypeScript and [k6](https://k6.io/) for a [RealWorld](https://github.com/realworld-apps/realworld) Backend. The goal is to find how much load the Backend can take on a fixed setup, what limits it, and whether a change made it slower.
 
-This is work in progress. So far there are a smoke test, a load test, a capacity test, a [Regression check](#the-regression-check), monitoring and the [first Findings](#capacity-on-the-reference-machine), and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
+This is work in progress. So far there are a smoke test, a load test, a capacity test, a [login test](#the-login-test), a [Regression check](#the-regression-check), monitoring and the [first Findings](#capacity-on-the-reference-machine), and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
 
 ## Getting started
 
@@ -22,26 +22,27 @@ Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled
 
 ## Commands
 
-| Command           | What it does                                                                                                                     |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `make setup`      | Fetches the Backend and installs the development dependencies                                                                    |
-| `make up`         | Starts the Backend and waits until it is ready                                                                                   |
-| `make down`       | Stops the Backend and monitoring, and keeps their data                                                                           |
-| `make monitor`    | Starts Prometheus and Grafana, and sends them the metrics of the tests that follow                                               |
-| `make restore`    | Puts the Backend's database back to the Dataset                                                                                  |
-| `make snapshot`   | Generates the Dataset again and saves it                                                                                         |
-| `make smoke`      | Restores the Dataset, then checks that the tests and the Backend work, in about a minute. `DURATION=6m` makes it longer          |
-| `make load`       | Restores the Dataset, runs the Workload at Normal Load (`RATE`, 14 Journeys per second) for `DURATION` (10m), and judges the run |
-| `make capacity`   | Restores the Dataset, raises the Arrival Rate every 2 minutes until a Target is missed, and reports Capacity                     |
-| `make judge`      | Judges saved results again: `make judge RESULTS=results/load-....json`                                                           |
-| `make regression` | Restores the Dataset, runs a load test like the Baseline's, and says whether the Backend got slower, where and by how much       |
-| `make compare`    | Compares saved load test results with the Baseline again: `make compare RESULTS=results/load-....json`                           |
-| `make baseline`   | Replaces the Baseline with saved load test results: `make baseline RESULTS=results/load-....json`                                |
-| `make variation`  | Shows how much repeated load tests varied: `make variation RESULTS="results/load-1.json results/load-2.json ..."`                |
-| `make queries`    | Shows the database queries that took the most time since the last restore                                                        |
-| `make test`       | Tests the verdict logic on saved results, without Docker                                                                         |
-| `make lint`       | Checks lint rules, formatting and types                                                                                          |
-| `make format`     | Fixes lint problems and formats the code                                                                                         |
+| Command           | What it does                                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make setup`      | Fetches the Backend and installs the development dependencies                                                                                  |
+| `make up`         | Starts the Backend and waits until it is ready                                                                                                 |
+| `make down`       | Stops the Backend and monitoring, and keeps their data                                                                                         |
+| `make monitor`    | Starts Prometheus and Grafana, and sends them the metrics of the tests that follow                                                             |
+| `make restore`    | Puts the Backend's database back to the Dataset                                                                                                |
+| `make snapshot`   | Generates the Dataset again and saves it                                                                                                       |
+| `make smoke`      | Restores the Dataset, then checks that the tests and the Backend work, in about a minute. `DURATION=6m` makes it longer                        |
+| `make load`       | Restores the Dataset, runs the Workload at Normal Load (`RATE`, 14 Journeys per second) for `DURATION` (10m), and judges the run               |
+| `make capacity`   | Restores the Dataset, raises the Arrival Rate every 2 minutes until a Target is missed, and reports Capacity                                   |
+| `make login`      | Restores the Dataset, starts logins alone at a rate that rises every 30 seconds for 5 minutes, and reports the highest within the login Target |
+| `make judge`      | Judges saved results again: `make judge RESULTS=results/load-....json`                                                                         |
+| `make regression` | Restores the Dataset, runs a load test like the Baseline's, and says whether the Backend got slower, where and by how much                     |
+| `make compare`    | Compares saved load test results with the Baseline again: `make compare RESULTS=results/load-....json`                                         |
+| `make baseline`   | Replaces the Baseline with saved load test results: `make baseline RESULTS=results/load-....json`                                              |
+| `make variation`  | Shows how much repeated load tests varied: `make variation RESULTS="results/load-1.json results/load-2.json ..."`                              |
+| `make queries`    | Shows the database queries that took the most time since the last restore                                                                      |
+| `make test`       | Tests the verdict logic on saved results, without Docker                                                                                       |
+| `make lint`       | Checks lint rules, formatting and types                                                                                                        |
+| `make format`     | Fixes lint problems and formats the code                                                                                                       |
 
 `make` on its own lists the commands.
 
@@ -128,7 +129,7 @@ Each request group is judged against its Targets:
 | `article-list` | Article lists and the feed                             | 400 ms | 1 s    |
 | `write`        | Publishing, editing, commenting, favoriting, following | 500 ms | 1 s    |
 
-Fewer than 0.1% of a group's requests may fail, and a response with the wrong status or without its main content counts as failed. Token renewals have no Target. Logins have one (p95 1 s, p99 2 s), but the load test doesn't judge them, because they happen mostly before the load, all at once. The login test will. The Targets were chosen before measuring, and they are not relaxed because the Backend misses them.
+Fewer than 0.1% of a group's requests may fail, and a response with the wrong status or without its main content counts as failed. Token renewals have no Target. Logins have one (p95 1 s, p99 2 s), but the load test doesn't judge them, because they happen mostly before the load, all at once. [The login test](#the-login-test) does. The Targets were chosen before measuring, and they are not relaxed because the Backend misses them.
 
 A run has one of three outcomes:
 
@@ -193,6 +194,36 @@ The spec's suspected causes, from reading the code, came out as follows:
 | Every request that uses the database opens a new connection                        | Confirmed as [#27](https://github.com/tenthousandrpm/automation-performance-k6/issues/27)                                                                                                                                                     |
 | Reading the current user adds a session row each time                              | Confirmed: 274 rows after 142 logins and 132 renewals. An effect isn't shown, at one renewal every 5 seconds                                                                                                                                  |
 
+## The login test
+
+`make login` shows how many logins per second the Backend handles within the login Target: p95 1 s and p99 2 s, with fewer than 0.1% failed. Logins are tested alone, because they are slow on purpose and would hide everything else. The Backend checks each password with Django's default hasher, PBKDF2 with a million rounds, so that stolen password hashes are expensive to guess. One login takes about 0.2 seconds of a CPU. A low number is the cost of that protection, so it isn't a Finding by itself.
+
+The test starts the Backend if needed, restores the Dataset, and starts logins of random users from the Dataset at a rate that rises in 10 Steps of 30 seconds, about 5 minutes in all:
+
+| Setting               | Default | What it is                        |
+| --------------------- | ------- | --------------------------------- |
+| `LOGIN_FIRST_RATE`    | 2       | The first Step, in logins/s       |
+| `LOGIN_RATE_INCREASE` | 2       | How much each Step adds, logins/s |
+
+All the Steps run in one k6 run, one after another ([ADR 0005](docs/adr/0005-run-the-login-tests-steps-in-one-k6-run.md)), and each is judged on its own logins. The answer is the last Step that met the login Target before the first that missed it, as in the capacity test. Otherwise the report says that every Step met it, so the limit wasn't reached and the rate should go higher, or that even the first Step missed it. A Step is invalid if k6 couldn't start its logins on time although its slowest logins left VUs free: then k6 couldn't keep up, and if that happens before a Step missed the Target, the test gives no answer. Each Step has a VU for every 5 seconds' worth of logins, more than twice the slowest login the Target accepts. The results are saved in `results/login-....json`, with the same setup and versions as a load test's, and `make judge` reports them again.
+
+### Logins on the reference machine
+
+**The Backend handles 12 logins per second within the login Target** on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Four runs of `make login` agree. Monitoring was on, nothing else heavy was running and the `automation-api-pytest` containers were stopped:
+
+| Run | p95, p99 at 12 logins/s | p95, p99 at 14 logins/s |
+| --- | ----------------------- | ----------------------- |
+| 1   | 303.2 ms, 308.5 ms      | 2617.6 ms, 2698.9 ms    |
+| 2   | 303.3 ms, 307.3 ms      | 2503.5 ms, 2618.2 ms    |
+| 3   | 305.5 ms, 310.0 ms      | 2458.1 ms, 2551.3 ms    |
+| 4   | 297.6 ms, 304.5 ms      | 2361.2 ms, 2462.4 ms    |
+
+No login failed in any Step. Up to 12 logins per second, a login takes little more than hashing its password, 0.2 to 0.3 seconds. At 14, logins arrive faster than the Backend can hash them, so they queue and take about 2.5 seconds. From 16 on, the Backend is slow enough to keep all of a Step's VUs busy, and k6 can't start every login on time. That counts as a missed Target, not as k6 failing to keep up.
+
+What runs out is the Backend's CPUs. In the first run, during the Step at 14 logins per second, the Backend used about 3.9 of its 4 CPUs, PostgreSQL 0.06 of a CPU and k6 0.01. In each run, all of the database's queries together took about 0.7 seconds, for about 2,900 logins.
+
+This isn't a Finding. The cost of a login is Django's deliberate defence against password guessing, and the Backend uses Django's default. It only matters if many visitors log in at once, which the Workload doesn't assume: its users renew their tokens instead of logging in again.
+
 ## The Regression check
 
 `make regression` answers whether a change made the Backend slower. It runs a load test with the Baseline's Arrival Rate and length, and compares each request group's p95 and p99 with the Baseline's. The Baseline is a load test result saved in [`baseline/load.json`](baseline/load.json): 14 Journeys per second for 10 minutes, Backend `576276fe0d2a`, on the reference machine with the default CPU pinning and monitoring on.
@@ -251,9 +282,9 @@ That run met every Target on its own, so only the comparison with the Baseline s
 
 Changing the dashboard needs Grafana's admin login, `admin`/`admin` by default. Saved changes don't survive a restart: the dashboard comes from [`docker/monitoring/`](docker/monitoring/).
 
-While Prometheus runs, `make smoke`, `make load` and `make capacity` tell k6 to send it their metrics. Without it, they run as before. Results record whether monitoring ran, because sending metrics is extra work for k6. Monitoring runs on the cores the system uses, not those of k6, the Backend or PostgreSQL. `make down` stops it, and Prometheus keeps its data for the next start.
+While Prometheus runs, `make smoke`, `make load`, `make capacity` and `make login` tell k6 to send it their metrics. Without it, they run as before. Results record whether monitoring ran, because sending metrics is extra work for k6. Monitoring runs on the cores the system uses, not those of k6, the Backend or PostgreSQL. `make down` stops it, and Prometheus keeps its data for the next start.
 
-PostgreSQL always collects statistics on its queries with `pg_stat_statements`, monitored or not. `make restore` resets them, so they cover only the run that follows, including the logins before the load. `make load` and `make capacity` save the 25 queries that took the most time next to their results, as `results/load-...-queries.csv` or `results/capacity-...-queries.csv`. `make queries` shows them at any time. Statistics are per query shape, with values replaced by `$1`, `$2` and so on, so a query that runs for every article on a list counts as one.
+PostgreSQL always collects statistics on its queries with `pg_stat_statements`, monitored or not. `make restore` resets them, so they cover only the run that follows, including the logins before the load. `make load`, `make capacity` and `make login` save the 25 queries that took the most time next to their results, as `results/load-...-queries.csv`, for example. `make queries` shows them at any time. Statistics are per query shape, with values replaced by `$1`, `$2` and so on, so a query that runs for every article on a list counts as one.
 
 ## Checks
 

@@ -1,22 +1,27 @@
 import type { JudgedGroup } from "../src/targets.ts";
+import type { LoginPlan } from "../src/login.ts";
 import type { JourneyName } from "../src/workload.ts";
 
 /**
  * What a run saves: what was measured, and everything needed to know what it measured. Nothing in
  * it names the machine or its user.
  */
-export type SavedResults = LoadResults | CapacityResults;
+export type SavedResults = LoadResults | CapacityResults | LoginResults;
 
 /** What every saved run records besides its measurements. */
 interface RunRecord {
   finishedAt: string;
-  /** Each Journey's share of the Arrival Rate. */
-  workload: Record<JourneyName, number>;
   setup: Setup;
 }
 
+/** What every saved run of the Workload records besides its measurements. */
+interface WorkloadRecord extends RunRecord {
+  /** Each Journey's share of the Arrival Rate. */
+  workload: Record<JourneyName, number>;
+}
+
 /** A load test: the Workload at one Arrival Rate. */
-export interface LoadResults extends RunRecord, Step {
+export interface LoadResults extends WorkloadRecord, Step {
   test: "load";
 }
 
@@ -25,10 +30,40 @@ export interface LoadResults extends RunRecord, Step {
  * ran are saved in order. The test stops after the first Step that didn't meet every Target, so
  * the planned Steps may not all be there.
  */
-export interface CapacityResults extends RunRecord {
+export interface CapacityResults extends WorkloadRecord {
   test: "capacity";
   plan: CapacityPlan;
   steps: Step[];
+}
+
+/**
+ * The login test: logins alone, at a rate that rises in Steps, all in one k6 run. Every planned
+ * Step runs and is saved, including those after the first that missed the login Target.
+ */
+export interface LoginResults extends RunRecord {
+  test: "login";
+  plan: LoginPlan;
+  steps: LoginStep[];
+}
+
+/** One Step of the login test, measured on its own logins. */
+export interface LoginStep {
+  /** Logins started per second. */
+  loginRate: number;
+  durationSeconds: number;
+  measured: LoginMeasured;
+}
+
+/** What k6 measured during one Step of the login test. */
+export interface LoginMeasured {
+  /** Logins k6 couldn't start on time. */
+  droppedLogins: number;
+  /** The VUs k6 had for starting this Step's logins. */
+  virtualUsers: number;
+  /** How long the slowest 1% of logins took, in seconds, as k6 timed them, checks included. */
+  p99Seconds: number;
+  /** The logins' requests. Missing if none was measured. */
+  login?: GroupResult;
 }
 
 /** The Arrival Rates a capacity test's Steps go through, in Journeys per second. */

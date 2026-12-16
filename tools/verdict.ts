@@ -1,9 +1,4 @@
-import {
-  type JudgedGroup,
-  latencyTargets,
-  maxFailureRate,
-  workloadGroups,
-} from "../src/targets.ts";
+import { latencyTargets, maxFailureRate, workloadGroups } from "../src/targets.ts";
 import type { JourneyName } from "../src/workload.ts";
 import type { GroupResult, JourneyResult, Measured } from "./results.ts";
 
@@ -132,12 +127,16 @@ function slowestJourneysBusyVUs({ arrivalRate, p99Seconds }: JourneyResult): num
   return arrivalRate * p99Seconds;
 }
 
+/** A request group that has Targets. */
+type TargetedGroup = keyof typeof latencyTargets;
+
 /** An invalid run, because k6 couldn't keep up for each of `reasons`. */
 function invalid(...reasons: string[]): Verdict {
   return { outcome: "invalid", problems: reasons.map((reason) => `${couldNotKeepUp}: ${reason}`) };
 }
 
-function missedTargets(group: JudgedGroup, measured: GroupResult): string[] {
+/** The Targets `measured` missed in `group`, in words that name the group. */
+export function missedTargets(group: TargetedGroup, measured: GroupResult): string[] {
   const target = latencyTargets[group];
   const problems = (["p95", "p99"] as const)
     .filter((percentile) => measured[percentile] > target[percentile])

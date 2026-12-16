@@ -9,7 +9,10 @@
  *   --dataset <id> [--monitoring]`: runs a capacity test, one k6 run per Step, until a Step doesn't
  *   meet every Target or the maximum is reached. Saves its results and top database queries in
  *   `results/`, then decides Capacity
- * - `judge <results file>`: judges saved results again, of either test
+ * - `login --first-rate <logins/s> --rate-increase <logins/s> --dataset <id> [--monitoring]`: runs
+ *   the login test, saves its results and top database queries in `results/`, then decides the
+ *   highest login rate that met the login Target
+ * - `judge <results file>`: judges saved results again, of any of these tests
  * - `regression --dataset <id> [--monitoring] [--accept-different-setup]`: runs a load test at the
  *   Baseline's Arrival Rate and length, saves its results like `load`, and compares them with the
  *   Baseline. `--accept-different-setup` compares them although the setup differs, such as with
@@ -23,7 +26,8 @@
  *
  * After judging a load test, the exit code is 0 if the Targets were met, 1 if one was missed and 2
  * if the run is invalid. After a capacity test, it is 0 if Capacity was found, 1 if the Backend
- * met the Targets at no Step or at every Step, and 2 if the test is invalid or stopped early. After
+ * met the Targets at no Step or at every Step, and 2 if the test is invalid or stopped early, and
+ * the same after the login test, for its highest login rate. After
  * comparing with the Baseline, it is 0 if there is no Regression, 1 if there is one, and 2 if the
  * runs can't be compared or either is invalid. A command that couldn't do its work exits with 3.
  */
@@ -33,7 +37,9 @@ import { parseArgs } from "node:util";
 import { latencyTargets, workloadGroups } from "../src/targets.ts";
 import { workload } from "../src/workload.ts";
 import { type CapacityDecision, decideCapacity, plannedRates, stepSeconds } from "./capacity.ts";
-import { runWorkload } from "./k6.ts";
+import { loginStepSeconds, loginSteps } from "../src/login.ts";
+import { runLoginTest, runWorkload } from "./k6.ts";
+import { decideLoginRate, judgeLoginStep } from "./login.ts";
 import { topQueries } from "./queries.ts";
 import {
   allowedIncrease,
@@ -41,8 +47,9 @@ import {
   compareWithBaseline,
   normalVariation,
 } from "./regression.ts";
-import type { CapacityResults, LoadResults, SavedResults } from "./results.ts";
+import type { CapacityResults, LoadResults, LoginResults, SavedResults } from "./results.ts";
 import { collectSetup, cpuPinningProblems } from "./setup.ts";
+import type { StepsDecision } from "./steps.ts";
 import { judge, type Outcome } from "./verdict.ts";
 
 const exitCodes: Record<Outcome, number> = { met: 0, missed: 1, invalid: 2 };
@@ -59,7 +66,7 @@ const comparisonExitCodes: Record<Comparison["outcome"], number> = {
 };
 /** The Baseline: the saved load test results that later runs are compared with. */
 const baselinePath = "baseline/load.json";
-const capacityExitCodes: Record<CapacityDecision["outcome"], number> = {
+const stepsExitCodes: Record<StepsDecision["outcome"], number> = {
   found: 0,
   "none-passed": 1,
   "not-reached": 1,
@@ -92,6 +99,9 @@ switch (command) {
     break;
   case "capacity":
     process.exitCode = report(runCapacityTest());
+    break;
+  case "login":
+    process.exitCode = report(runLoginTestAndSave());
     break;
   case "judge":
     process.exitCode = report(required(file, "the results file"));
@@ -239,6 +249,31 @@ function runCapacityTest(): string {
   return path;
 }
 
+/** Runs the login test, and returns the file its results are saved in. */
+function runLoginTestAndSave(): string {
+  const plan = {
+    firstRate: positiveNumber(values["first-rate"], "--first-rate"),
+    increase: positiveNumber(values["rate-increase"], "--rate-increase"),
+    steps: loginSteps,
+    stepSeconds: loginStepSeconds,
+  };
+  const setup = collectSetup(datasetOption(), values.monitoring);
+  const steps = runLoginTest(plan, values.monitoring);
+  if (steps === undefined) {
+    fail("The login test stopped.");
+  }
+  const results: LoginResults = {
+    test: "login",
+    finishedAt: new Date().toISOString(),
+    setup,
+    plan,
+    steps,
+  };
+  const path = save(results);
+  saveTopQueries(path);
+  return path;
+}
+
 /** Saves `results` in `path`, or in a new file named after the test and when it finished. */
 function save(results: SavedResults, path?: string): string {
   mkdirSync("results", { recursive: true });
@@ -272,7 +307,14 @@ function datasetOption(): string {
 /** Prints the outcome of the saved results at `path`, and returns the exit code for it. */
 function report(path: string): number {
   const results = JSON.parse(readFileSync(path, "utf8")) as SavedResults;
-  return results.test === "capacity" ? reportCapacity(results, path) : reportLoad(results, path);
+  switch (results.test) {
+    case "load":
+      return reportLoad(results, path);
+    case "capacity":
+      return reportCapacity(results, path);
+    case "login":
+      return reportLogin(results, path);
+  }
 }
 
 function reportLoad(results: LoadResults, path: string): number {
@@ -492,7 +534,7 @@ function reportCapacity(results: CapacityResults, path: string): number {
     `Results: ${path}`,
   ];
   console.log(lines.join("\n"));
-  return capacityExitCodes[decision.outcome];
+  return stepsExitCodes[decision.outcome];
 }
 
 /** What a capacity test found, in words. */
@@ -506,13 +548,13 @@ function capacityLines(decision: CapacityDecision): string[] {
   switch (decision.outcome) {
     case "found":
       return [
-        `Capacity: ${rate(decision.capacity)}, the last Step that met every Target.`,
-        `The first Step that missed one was ${rate(decision.firstFailed.arrivalRate)}:`,
+        `Capacity: ${rate(decision.lastPassed)}, the last Step that met every Target.`,
+        `The first Step that missed one was ${rate(decision.firstFailed.rate)}:`,
         ...problems(decision.firstFailed.problems),
       ];
     case "none-passed":
       return [
-        `No Capacity: the first Step, ${rate(decision.firstFailed.arrivalRate)}, already missed a Target. Start lower with FIRST_RATE:`,
+        `No Capacity: the first Step, ${rate(decision.firstFailed.rate)}, already missed a Target. Start lower with FIRST_RATE:`,
         ...problems(decision.firstFailed.problems),
       ];
     case "not-reached":
@@ -521,13 +563,88 @@ function capacityLines(decision: CapacityDecision): string[] {
       ];
     case "invalid":
       return [
-        `No Capacity: the Step at ${rate(decision.invalidStep.arrivalRate)} is invalid, so it says nothing about the Backend's Capacity:`,
+        `No Capacity: the Step at ${rate(decision.invalidStep.rate)} is invalid, so it says nothing about the Backend's Capacity:`,
         ...problems(decision.invalidStep.problems),
         lastPassed(decision.lastPassed),
       ];
     case "incomplete":
       return [
         "No Capacity: the test stopped before a Step missed a Target or the maximum was reached.",
+        lastPassed(decision.lastPassed),
+      ];
+  }
+}
+
+function reportLogin(results: LoginResults, path: string): number {
+  const { plan, steps } = results;
+  const decision = decideLoginRate(results);
+  const target = latencyTargets.login;
+  const rows = steps.map((step) => {
+    const { droppedLogins, login } = step.measured;
+    return [
+      String(step.loginRate),
+      String(login?.requests ?? 0),
+      String(login?.failures ?? "-"),
+      String(droppedLogins),
+      login === undefined ? "-" : `${String(login.p95)} ms (${String(target.p95)})`,
+      login === undefined ? "-" : `${String(login.p99)} ms (${String(target.p99)})`,
+      outcomeLabels[judgeLoginStep(step).outcome],
+    ];
+  });
+  const lines = [
+    "",
+    `Login test: from ${String(plan.firstRate)} logins/s, ${String(plan.increase)} more every ${String(plan.stepSeconds)} s, ` +
+      `${String(plan.steps)} Steps, Dataset ${results.setup.dataset}`,
+    "",
+    ...table([
+      ["Step (logins/s)", "Logins", "Failed", "Dropped", "p95 (Target)", "p99 (Target)", "Outcome"],
+      ...rows,
+    ]),
+    "",
+    ...loginLines(decision),
+    "",
+    "Logins are slow on purpose: the Backend checks each password with Django's default hasher,",
+    "PBKDF2 with a million rounds, so that stolen password hashes are expensive to guess. A low",
+    "login rate is the cost of that protection, and isn't a Finding by itself.",
+    `Results: ${path}`,
+  ];
+  console.log(lines.join("\n"));
+  return stepsExitCodes[decision.outcome];
+}
+
+/** What the login test found, in words. */
+function loginLines(decision: StepsDecision): string[] {
+  const rate = (loginsPerSecond: number) => `${String(loginsPerSecond)} logins/s`;
+  const problems = (list: string[]) => list.map((problem) => `  ${problem}`);
+  const lastPassed = (loginsPerSecond: number | null) =>
+    loginsPerSecond === null
+      ? "No Step met the login Target before it."
+      : `The last Step that met the login Target was ${rate(loginsPerSecond)}.`;
+  switch (decision.outcome) {
+    case "found":
+      return [
+        `Highest login rate within the Target: ${rate(decision.lastPassed)}, the last Step that met it.`,
+        `The first Step that missed it was ${rate(decision.firstFailed.rate)}:`,
+        ...problems(decision.firstFailed.problems),
+      ];
+    case "none-passed":
+      return [
+        `No answer: the first Step, ${rate(decision.firstFailed.rate)}, already missed the login Target. Start lower with LOGIN_FIRST_RATE:`,
+        ...problems(decision.firstFailed.problems),
+      ];
+    case "not-reached":
+      return [
+        `The limit wasn't reached: every Step up to ${rate(decision.lastPassed)} met the login Target. Go higher with LOGIN_FIRST_RATE or LOGIN_RATE_INCREASE.`,
+      ];
+    case "invalid":
+      return [
+        `No answer: the Step at ${rate(decision.invalidStep.rate)} is invalid, so it says nothing about the Backend:`,
+        ...problems(decision.invalidStep.problems),
+        lastPassed(decision.lastPassed),
+      ];
+    case "incomplete":
+      return [
+        "No answer: the test stopped before a Step missed the login Target.",
         lastPassed(decision.lastPassed),
       ];
   }
