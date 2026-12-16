@@ -13,12 +13,14 @@ LOAD_DURATION = $(or $(DURATION),10m)
 FIRST_RATE ?= 10
 RATE_INCREASE ?= 10
 MAX_RATE ?= 100
+# The Regression check refuses a setup that differs from the Baseline's, unless ACCEPT_DIFFERENT_SETUP=1.
+ACCEPT_SETUP = $(if $(ACCEPT_DIFFERENT_SETUP),--accept-different-setup)
 # While monitoring runs, k6 also sends its metrics to Prometheus, and its CPU pinning is checked
 # with the others'. Tests run the same without it.
 MONITORING = $(shell docker compose --profile monitoring ps --quiet --status running prometheus 2>/dev/null)
 K6_OUT = $(if $(MONITORING),--out experimental-prometheus-rw)
 
-.PHONY: help setup up down monitor restore snapshot smoke load capacity judge queries test lint format
+.PHONY: help setup up down monitor restore snapshot smoke load capacity judge regression compare baseline variation queries test lint format
 
 help: ## Show the available commands
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -61,6 +63,19 @@ capacity: up restore ## Raise the Arrival Rate every 2 minutes until a Target is
 
 judge: ## Judge saved results again: make judge RESULTS=results/load-....json
 	@npx tsx tools/cli.ts judge $(RESULTS)
+
+regression: up restore ## Run a load test like the Baseline's and compare it: did the Backend get slower?
+	@dataset=$$($(DATASET) identify) || exit $$?; \
+	npx tsx tools/cli.ts regression --dataset "$$dataset" $(if $(K6_OUT),--monitoring) $(ACCEPT_SETUP)
+
+compare: ## Compare saved load test results with the Baseline again: make compare RESULTS=results/load-....json
+	@npx tsx tools/cli.ts compare $(RESULTS) $(ACCEPT_SETUP)
+
+baseline: ## Replace the Baseline with saved load test results: make baseline RESULTS=results/load-....json
+	@npx tsx tools/cli.ts baseline $(RESULTS)
+
+variation: ## Show how much repeated load tests varied: make variation RESULTS="results/load-1.json ..."
+	@npx tsx tools/cli.ts variation $(RESULTS)
 
 queries: ## Show the database queries that took the most time since the last restore
 	@npx tsx tools/cli.ts queries

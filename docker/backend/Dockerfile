@@ -19,5 +19,7 @@ ENV DJANGO_SETTINGS_MODULE=settings_with_error_log
 
 EXPOSE 8000
 
-# 4 workers is part of the fixed setup: results measured with another number aren't comparable.
-CMD ["sh", "-c", "python manage.py migrate && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 4"]
+# The number of workers is part of the setup, 4 unless GUNICORN_WORKERS says otherwise: results
+# measured with another number aren't comparable.
+ENV GUNICORN_WORKERS=4
+CMD ["sh", "-c", "python manage.py migrate && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers \"$GUNICORN_WORKERS\""]

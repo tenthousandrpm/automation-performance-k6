@@ -26,6 +26,7 @@ export function collectSetup(dataset: string, monitoring: boolean): Setup {
       ? { ...cpuPinning(config), monitoring: monitoringCpus(config) }
       : cpuPinning(config),
     monitoring,
+    gunicornWorkers: Number(config.services.backend?.environment?.["GUNICORN_WORKERS"]),
     versions: {
       repository: run("git", ["describe", "--always", "--dirty", "--abbrev=12"]),
       backend: run("git", ["-C", "backend", "rev-parse", "--short=12", "HEAD"]),
@@ -77,7 +78,10 @@ export function cpuPinningProblems(withMonitoring: boolean): string[] {
 
 interface ComposeConfig {
   services: Partial<
-    Record<Container | (typeof monitoringServices)[number], { image?: string; cpuset?: string }>
+    Record<
+      Container | (typeof monitoringServices)[number],
+      { image?: string; cpuset?: string; environment?: Record<string, string> }
+    >
   >;
 }
 

@@ -10,22 +10,38 @@
  *   meet every Target or the maximum is reached. Saves its results and top database queries in
  *   `results/`, then decides Capacity
  * - `judge <results file>`: judges saved results again, of either test
+ * - `regression --dataset <id> [--monitoring] [--accept-different-setup]`: runs a load test at the
+ *   Baseline's Arrival Rate and length, saves its results like `load`, and compares them with the
+ *   Baseline. `--accept-different-setup` compares them although the setup differs, such as with
+ *   fewer Gunicorn workers, but never a different load or Dataset
+ * - `compare <results file> [--accept-different-setup]`: compares saved load test results with the
+ *   Baseline again
+ * - `baseline <results file>`: makes saved load test results the Baseline, replacing it
+ * - `variation <results file>...`: shows how much repeated load tests of an unchanged Backend
+ *   varied
  * - `queries`: prints the database queries that took the most time since the last restore
  *
  * After judging a load test, the exit code is 0 if the Targets were met, 1 if one was missed and 2
  * if the run is invalid. After a capacity test, it is 0 if Capacity was found, 1 if the Backend
- * met the Targets at no Step or at every Step, and 2 if the test is invalid or stopped early. A
- * command that couldn't do its work exits with 3.
+ * met the Targets at no Step or at every Step, and 2 if the test is invalid or stopped early. After
+ * comparing with the Baseline, it is 0 if there is no Regression, 1 if there is one, and 2 if the
+ * runs can't be compared or either is invalid. A command that couldn't do its work exits with 3.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { latencyTargets, workloadGroups } from "../src/targets.ts";
 import { workload } from "../src/workload.ts";
 import { type CapacityDecision, decideCapacity, plannedRates, stepSeconds } from "./capacity.ts";
 import { runWorkload } from "./k6.ts";
-import type { CapacityResults, LoadResults, SavedResults } from "./results.ts";
 import { topQueries } from "./queries.ts";
+import {
+  allowedIncrease,
+  type Comparison,
+  compareWithBaseline,
+  normalVariation,
+} from "./regression.ts";
+import type { CapacityResults, LoadResults, SavedResults } from "./results.ts";
 import { collectSetup, cpuPinningProblems } from "./setup.ts";
 import { judge, type Outcome } from "./verdict.ts";
 
@@ -35,6 +51,14 @@ const outcomeLabels: Record<Outcome, string> = {
   missed: "Targets missed",
   invalid: "invalid",
 };
+const comparisonExitCodes: Record<Comparison["outcome"], number> = {
+  passed: 0,
+  regression: 1,
+  incomparable: 2,
+  invalid: 2,
+};
+/** The Baseline: the saved load test results that later runs are compared with. */
+const baselinePath = "baseline/load.json";
 const capacityExitCodes: Record<CapacityDecision["outcome"], number> = {
   found: 0,
   "none-passed": 1,
@@ -54,6 +78,7 @@ const { positionals, values } = parseArgs({
     dataset: { type: "string" },
     monitoring: { type: "boolean", default: false },
     "with-monitoring": { type: "boolean", default: false },
+    "accept-different-setup": { type: "boolean", default: false },
   },
 });
 const [command, file] = positionals;
@@ -70,6 +95,18 @@ switch (command) {
     break;
   case "judge":
     process.exitCode = report(required(file, "the results file"));
+    break;
+  case "regression":
+    process.exitCode = reportComparison(runRegressionCheck());
+    break;
+  case "compare":
+    process.exitCode = reportComparison(required(file, "the results file"));
+    break;
+  case "baseline":
+    replaceBaseline(required(file, "the results file"));
+    break;
+  case "variation":
+    reportVariation(positionals.slice(1));
     break;
   case "queries":
     try {
@@ -99,7 +136,42 @@ function checkCpuPinning(): void {
 function runLoadTest(): string {
   const arrivalRate = positiveNumber(values.rate, "--rate");
   const durationSeconds = parseDuration(required(values.duration, "--duration"));
+  return runAndSaveLoadTest(
+    arrivalRate,
+    durationSeconds,
+    collectSetup(datasetOption(), values.monitoring),
+  );
+}
+
+/**
+ * Runs a load test at the Baseline's Arrival Rate and length, and returns the file its results are
+ * saved in. Stops before the run if it couldn't be compared with the Baseline.
+ */
+function runRegressionCheck(): string {
+  const baseline = readBaseline();
   const setup = collectSetup(datasetOption(), values.monitoring);
+  // What this run will be, measured as the Baseline was, to find what differs before measuring.
+  const planned: LoadResults = { ...baseline, workload, setup };
+  const comparison = compareWithBaseline(baseline, planned, {
+    acceptDifferentSetup: values["accept-different-setup"],
+  });
+  if (comparison.outcome === "incomparable") {
+    fail(
+      [
+        "This run couldn't be compared with the Baseline, so it didn't start:",
+        ...comparison.problems.map((problem) => `  ${problem}`),
+        ...incomparableAdvice(comparison),
+      ].join("\n"),
+    );
+  }
+  return runAndSaveLoadTest(baseline.arrivalRate, baseline.durationSeconds, setup);
+}
+
+function runAndSaveLoadTest(
+  arrivalRate: number,
+  durationSeconds: number,
+  setup: LoadResults["setup"],
+): string {
   const measured = runWorkload(arrivalRate, durationSeconds, values.monitoring);
   if (measured === undefined) {
     fail("The load test stopped.");
@@ -239,6 +311,158 @@ function reportLoad(results: LoadResults, path: string): number {
   ];
   console.log(lines.join("\n"));
   return exitCodes[verdict.outcome];
+}
+
+/**
+ * Compares the saved load test results at `path` with the Baseline, prints what changed, and
+ * returns the exit code for it.
+ */
+function reportComparison(path: string): number {
+  const run = readLoadResults(path);
+  const baseline = readBaseline();
+  const comparison = compareWithBaseline(baseline, run, {
+    acceptDifferentSetup: values["accept-different-setup"],
+  });
+  const change = (share: number) =>
+    `${share >= 0 ? "+" : ""}${String(Math.round(share * 1000) / 10)}%`;
+  const allowed = `${String(Math.round(allowedIncrease * 100))}%`;
+  const rows = comparison.changes.map(
+    ({ group, percentile, baseline: before, run: after, increase }) => [
+      group,
+      percentile,
+      `${String(before)} ms`,
+      `${String(after)} ms`,
+      change(increase),
+    ],
+  );
+  const verdict = judge(run);
+  const lines = [
+    "",
+    `Regression check: ${path} against the Baseline, ${baselinePath}`,
+    `Backend ${baseline.setup.versions["backend"] ?? "unknown"} in the Baseline, ${run.setup.versions["backend"] ?? "unknown"} in this run. ` +
+      `The Baseline ran at ${String(baseline.arrivalRate)} Journeys/s for ${String(baseline.durationSeconds)} s, Dataset ${baseline.setup.dataset}`,
+    ...(comparison.acceptedDifferences.length > 0
+      ? [
+          "Compared although the setup differs, as asked:",
+          ...comparison.acceptedDifferences.map((difference) => `  ${difference}`),
+        ]
+      : []),
+    ...(rows.length > 0
+      ? ["", ...table([["Request group", "Percentile", "Baseline", "This run", "Change"], ...rows])]
+      : []),
+    "",
+    ...{
+      passed: [
+        `No Regression: no request group's p95 or p99 rose more than ${allowed} above the Baseline's.`,
+      ],
+      regression: [`Regression: slower than the Baseline by more than ${allowed}:`],
+      incomparable: ["Not compared, because the runs differ in more than the Backend:"],
+      invalid: ["Not compared, because a run is invalid and says nothing about the Backend:"],
+    }[comparison.outcome],
+    ...comparison.problems.map((problem) => `  ${problem}`),
+    ...(comparison.outcome === "incomparable" ? incomparableAdvice(comparison) : []),
+    ...(comparison.outcome === "passed" || comparison.outcome === "regression"
+      ? [`This run on its own: ${outcomeLabels[verdict.outcome]}.`]
+      : []),
+    `Results: ${path}`,
+  ];
+  console.log(lines.join("\n"));
+  return comparisonExitCodes[comparison.outcome];
+}
+
+/** What to do about runs that couldn't be compared. */
+function incomparableAdvice({ acceptedDifferences }: Comparison): string[] {
+  return [
+    values["accept-different-setup"] || acceptedDifferences.length > 0
+      ? "A different load or Dataset is never compared."
+      : "A different setup is only compared with ACCEPT_DIFFERENT_SETUP=1, and a different load or Dataset never.",
+  ];
+}
+
+/** Makes the saved load test results at `path` the Baseline. */
+function replaceBaseline(path: string): void {
+  const results = readLoadResults(path);
+  const verdict = judge(results);
+  if (verdict.outcome === "invalid") {
+    fail(
+      [
+        `${path} is invalid, so it can't be the Baseline:`,
+        ...verdict.problems.map((problem) => `  ${problem}`),
+      ].join("\n"),
+    );
+  }
+  const previous = existsSync(baselinePath) ? readLoadResults(baselinePath) : undefined;
+  mkdirSync("baseline", { recursive: true });
+  copyFileSync(path, baselinePath);
+  console.log(
+    [
+      previous === undefined
+        ? `${path} is now the Baseline, in ${baselinePath}.`
+        : `${path} replaced the Baseline from ${previous.finishedAt}, Backend ${previous.setup.versions["backend"] ?? "unknown"}, in ${baselinePath}.`,
+      `Backend ${results.setup.versions["backend"] ?? "unknown"}, ${String(results.arrivalRate)} Journeys/s for ${String(results.durationSeconds)} s, Dataset ${results.setup.dataset}, ${outcomeLabels[verdict.outcome]}.`,
+      "Commit it to keep it.",
+    ].join("\n"),
+  );
+}
+
+/** Prints how much the saved load test results at `paths` varied. */
+function reportVariation(paths: string[]): void {
+  if (paths.length < 2) {
+    fail("Name at least two results files of the same load test.");
+  }
+  const runs = paths.map(readLoadResults);
+  const [first] = runs;
+  for (const [index, run] of runs.entries()) {
+    const comparison = compareWithBaseline(first ?? run, run);
+    if (comparison.outcome === "incomparable" || comparison.outcome === "invalid") {
+      fail(
+        [
+          `${paths[index] ?? ""} can't be compared with ${paths[0] ?? ""}:`,
+          ...comparison.problems.map(
+            (problem) => `  ${problem.replace("the Baseline", "the first")}`,
+          ),
+        ].join("\n"),
+      );
+    }
+  }
+  const rows = normalVariation(runs).map(
+    ({ group, percentile, lowest, highest, largestIncrease }) => [
+      group,
+      percentile,
+      `${String(lowest)} ms`,
+      `${String(highest)} ms`,
+      `+${String(Math.round(largestIncrease * 1000) / 10)}%`,
+    ],
+  );
+  console.log(
+    [
+      "",
+      `Normal variation between ${String(runs.length)} runs:`,
+      "",
+      ...table([
+        ["Request group", "Percentile", "Fastest", "Slowest", "Largest increase"],
+        ...rows,
+      ]),
+      "",
+      `The allowed increase is ${String(Math.round(allowedIncrease * 100))}%.`,
+    ].join("\n"),
+  );
+}
+
+function readBaseline(): LoadResults {
+  if (!existsSync(baselinePath)) {
+    fail(`There is no Baseline in ${baselinePath}. Make one with make baseline.`);
+  }
+  return readLoadResults(baselinePath);
+}
+
+/** The load test results saved at `path`. */
+function readLoadResults(path: string): LoadResults {
+  const results = JSON.parse(readFileSync(path, "utf8")) as SavedResults;
+  if (results.test !== "load") {
+    fail(`${path} holds the results of a ${results.test} test, not a load test.`);
+  }
+  return results;
 }
 
 function reportCapacity(results: CapacityResults, path: string): number {
