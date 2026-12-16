@@ -43,7 +43,8 @@ export function journeyPlans(arrivalRate: number): Record<JourneyName, JourneyPl
           `An Arrival Rate of ${String(arrivalRate)} is too low to start ${journey}.`,
         );
       }
-      const virtualUsers = Math.max(2, Math.ceil(perSecond * slowestJourneySeconds));
+      // From the whole number per minute, so floating-point noise can't round up an extra VU.
+      const virtualUsers = Math.max(2, Math.ceil((perMinute * slowestJourneySeconds) / 60));
       return [journey, { perMinute, virtualUsers }];
     }),
   ) as Record<JourneyName, JourneyPlan>;

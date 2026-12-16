@@ -60,20 +60,20 @@ function judgeDroppedJourneys(measured: Measured, missed: string[]): Verdict | u
   if (journeyResults !== undefined) {
     return judgeDroppedPerJourney(measured, journeyResults, missed);
   }
-  const journeys = `${String(droppedJourneys)} Journeys didn't start on time`;
+  const didNotStart = `${String(droppedJourneys)} Journeys didn't start on time`;
   if (mostBusyVirtualUsers < virtualUsers) {
     return invalid(
-      `${journeys}, although only ${String(mostBusyVirtualUsers)} of its ${String(virtualUsers)} VUs were busy`,
+      `${didNotStart}, although only ${String(mostBusyVirtualUsers)} of its ${String(virtualUsers)} VUs were busy`,
     );
   }
   if (missed.length === 0) {
-    return invalid(`${journeys}, although every Target was met`);
+    return invalid(`${didNotStart}, although every Target was met`);
   }
   return {
     outcome: "missed",
     problems: [
       ...missed,
-      `${journeys}, because the Backend was slow enough to keep all ${String(virtualUsers)} VUs busy`,
+      `${didNotStart}, because the Backend was slow enough to keep all ${String(virtualUsers)} VUs busy`,
     ],
   };
 }

@@ -166,11 +166,11 @@ Each of these except the first fails `make capacity`. The results are saved afte
 
 | Run | p95 at 28 Journeys/s: article-list, simple-read, write | First Step that missed |
 | --- | ------------------------------------------------------ | ---------------------- |
-| 1   | 114.9 ms, 40.1 ms, 36.2 ms                             | 30, p95 2.8 s          |
-| 2   | 114.9 ms, 38.9 ms, 36.4 ms                             | 30, p95 2.8 s          |
-| 3   | 107.8 ms, 36.1 ms, 34.2 ms                             | 30, p95 2.8 s          |
+| 1   | 114.9 ms, 40.1 ms, 36.2 ms                             | 30, p95 up to 2.9 s    |
+| 2   | 114.9 ms, 38.9 ms, 36.4 ms                             | 30, p95 up to 2.8 s    |
+| 3   | 107.8 ms, 36.1 ms, 34.2 ms                             | 30, p95 up to 2.8 s    |
 
-The runs differ by up to 7% in p95 at 28 Journeys per second, and in how many Journeys k6 couldn't start at 30: 116, 107 and 54. No request failed in any Step.
+The runs differ by up to 11% in p95 at 28 Journeys per second (simple-read: 36.1 to 40.1 ms), and in how many Journeys k6 couldn't start at 30: 116, 107 and 54. No request failed in any Step.
 
 Normal Load is therefore 14 Journeys per second, and the load test met every Target there: p95 72.6 ms for article lists, 20.3 ms for simple reads and 19.9 ms for writes, with no failures.
 
@@ -184,7 +184,7 @@ The spec's suspected causes, from reading the code, came out as follows:
 
 | Suspected cause                                                                    | Outcome                                                                                                                                                                                                                                       |
 | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| List pages run extra queries for every article, for its tags and author            | Confirmed, small: 40 extra queries per list, but about 1.4% of PostgreSQL's query time. Not a Finding                                                                                                                                         |
+| List pages run extra queries for every article, for its tags and author            | Confirmed, small: 40 extra queries per list, but about 1.4% of the time taken by the 25 query shapes that took longest in all. Not a Finding                                                                                                  |
 | Article lists count favorites on every request, and their sort column has no index | Confirmed as [#25](https://github.com/tenthousandrpm/automation-performance-k6/issues/25) and [#26](https://github.com/tenthousandrpm/automation-performance-k6/issues/26). The missing index alone is ruled out: one doesn't change the plan |
 | Every request that uses the database opens a new connection                        | Confirmed as [#27](https://github.com/tenthousandrpm/automation-performance-k6/issues/27)                                                                                                                                                     |
 | Reading the current user adds a session row each time                              | Confirmed: 274 rows after 142 logins and 132 renewals. An effect isn't shown, at one renewal every 5 seconds                                                                                                                                  |
