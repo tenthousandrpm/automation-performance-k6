@@ -4,7 +4,8 @@ import {
   maxFailureRate,
   workloadGroups,
 } from "../src/targets.ts";
-import type { GroupResult, Measured } from "./results.ts";
+import type { JourneyName } from "../src/workload.ts";
+import type { GroupResult, JourneyResult, Measured } from "./results.ts";
 
 /**
  * - `met`: every judged request group met its Targets
@@ -23,10 +24,11 @@ export interface Verdict {
 /**
  * Decides the outcome of a run, or of one Step of a capacity test, from what it measured.
  *
- * Journeys that didn't start on time have two possible causes. If every VU was busy and a Target
- * was missed, the Backend was too slow to finish Journeys, which is a missed Target. Otherwise k6
- * itself couldn't keep up with the Arrival Rate, and slow responses might be its fault, so the run
- * is invalid.
+ * Journeys that didn't start on time have two possible causes. If a Journey's VUs were all busy
+ * and a Target was missed, the Backend was too slow to finish Journeys, which is a missed Target.
+ * Otherwise k6 itself couldn't keep up with the Arrival Rate, and slow responses might be its
+ * fault, so the run is invalid. Each Journey has its own VUs, so they are judged per Journey, or
+ * all together in results saved before each Journey's figures were recorded.
  */
 export function judge({ measured }: { measured: Measured }): Verdict {
   const unmeasured = workloadGroups
@@ -48,12 +50,13 @@ export function judge({ measured }: { measured: Measured }): Verdict {
 }
 
 /** The verdict when Journeys were dropped, given the Targets that were missed. */
-function judgeDroppedJourneys(
-  { droppedJourneys: count, virtualUsers, mostBusyVirtualUsers }: Measured,
-  missed: string[],
-): Verdict | undefined {
+function judgeDroppedJourneys(measured: Measured, missed: string[]): Verdict | undefined {
+  const { droppedJourneys: count, virtualUsers, mostBusyVirtualUsers, journeyResults } = measured;
   if (count === 0) {
     return undefined;
+  }
+  if (journeyResults !== undefined) {
+    return judgeDroppedPerJourney(journeyResults, count, missed);
   }
   const journeys = `${String(count)} Journeys didn't start on time`;
   const keptUp = "k6 couldn't keep up with the Arrival Rate";
@@ -76,6 +79,52 @@ function judgeDroppedJourneys(
     problems: [
       ...missed,
       `${journeys}, because the Backend was slow enough to keep all ${String(virtualUsers)} VUs busy`,
+    ],
+  };
+}
+
+/**
+ * The verdict when Journeys were dropped, judging each Journey's VUs on their own. VUs that are
+ * all busy can't be counted for one Journey, so they are worked out from how long its Journeys
+ * took: at its Arrival Rate, Journeys as slow as its slowest 1% keep that many VUs busy at once.
+ */
+function judgeDroppedPerJourney(
+  journeyResults: Record<JourneyName, JourneyResult>,
+  count: number,
+  missed: string[],
+): Verdict {
+  const dropped = (Object.entries(journeyResults) as [JourneyName, JourneyResult][]).filter(
+    ([, result]) => result.droppedJourneys > 0,
+  );
+  const keptUp = "k6 couldn't keep up with the Arrival Rate";
+  const fast = dropped.filter(
+    ([, { arrivalRate, virtualUsers, p99Seconds }]) => arrivalRate * p99Seconds < virtualUsers,
+  );
+  if (fast.length > 0) {
+    return {
+      outcome: "invalid",
+      problems: fast.map(
+        ([journey, { droppedJourneys, arrivalRate, virtualUsers, p99Seconds }]) =>
+          `${keptUp}: ${String(droppedJourneys)} ${journey} Journeys didn't start on time, although their slowest took ${String(p99Seconds)} s, short enough for ${String(Math.ceil(arrivalRate * p99Seconds))} of its ${String(virtualUsers)} VUs`,
+      ),
+    };
+  }
+  if (missed.length === 0) {
+    return {
+      outcome: "invalid",
+      problems: [
+        `${keptUp}: ${String(count)} Journeys didn't start on time, although every Target was met`,
+      ],
+    };
+  }
+  return {
+    outcome: "missed",
+    problems: [
+      ...missed,
+      ...dropped.map(
+        ([journey, { droppedJourneys, virtualUsers }]) =>
+          `${String(droppedJourneys)} ${journey} Journeys didn't start on time, because the Backend was slow enough to keep all ${String(virtualUsers)} of its VUs busy`,
+      ),
     ],
   };
 }

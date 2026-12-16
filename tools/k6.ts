@@ -49,7 +49,7 @@ export function runWorkload(
       console.error(`k6 failed: ${reason}`);
       return undefined;
     }
-    return measuredFromK6(readFileSync(summaryPath, "utf8"), durationSeconds);
+    return measuredFromK6(readFileSync(summaryPath, "utf8"), arrivalRate, durationSeconds);
   } finally {
     // It holds the tokens of the users that logged in.
     rmSync(summaryPath, { force: true });

@@ -32,6 +32,21 @@
     "requestsPerSecond": 38.08,
     "logins": 0,
     "tokenRenewals": 100,
+    "journeyResults": {
+      "anonymousReader": {
+        "arrivalRate": 7,
+        "virtualUsers": 70,
+        "droppedJourneys": 0,
+        "p99Seconds": 0.71
+      },
+      "loggedInReader": {
+        "arrivalRate": 2,
+        "virtualUsers": 20,
+        "droppedJourneys": 0,
+        "p99Seconds": 1.02
+      },
+      "writer": { "arrivalRate": 1, "virtualUsers": 10, "droppedJourneys": 0, "p99Seconds": 0.55 }
+    },
     "groups": {
       "article-list": { "requests": 5400, "failures": 0, "p95": 180.4, "p99": 310.2 },
       "simple-read": { "requests": 14350, "failures": 2, "p95": 45.1, "p99": 98.7 },

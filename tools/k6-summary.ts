@@ -1,5 +1,11 @@
 import { groupMetrics, type JudgedGroup, workloadGroups } from "../src/targets.ts";
-import type { GroupResult, Measured } from "./results.ts";
+import {
+  journeyMetrics,
+  type JourneyName,
+  type JourneyPlan,
+  journeyPlans,
+} from "../src/workload.ts";
+import type { GroupResult, JourneyResult, Measured } from "./results.ts";
 
 /**
  * The parts of k6's summary export (`--summary-export`) that the results need. The export also
@@ -10,10 +16,14 @@ interface K6Summary {
 }
 
 /**
- * What a run measured, from k6's summary export. The rates are per second of the load itself,
- * because k6's own rates also count the time `setup()` took.
+ * What a run at `arrivalRate` Journeys per second measured, from k6's summary export. The rates are
+ * per second of the load itself, because k6's own rates also count the time `setup()` took.
  */
-export function measuredFromK6(summaryJson: string, durationSeconds: number): Measured {
+export function measuredFromK6(
+  summaryJson: string,
+  arrivalRate: number,
+  durationSeconds: number,
+): Measured {
   const { metrics } = JSON.parse(summaryJson) as K6Summary;
   // k6 leaves out counters that never counted anything.
   const count = (metric: string) => metrics[metric]?.["count"] ?? 0;
@@ -39,8 +49,31 @@ export function measuredFromK6(summaryJson: string, durationSeconds: number): Me
     requestsPerSecond: round(requests / durationSeconds),
     logins: count("logins"),
     tokenRenewals: count("token_renewals"),
+    journeyResults: journeyResults(metrics, arrivalRate),
     groups,
   };
+}
+
+/** Each Journey's figures, with the rate and VUs k6 was given for it. */
+function journeyResults(
+  metrics: K6Summary["metrics"],
+  arrivalRate: number,
+): Record<JourneyName, JourneyResult> {
+  const plans = Object.entries(journeyPlans(arrivalRate)) as [JourneyName, JourneyPlan][];
+  return Object.fromEntries(
+    plans.map(([journey, { perMinute, virtualUsers }]) => {
+      const { dropped, duration } = journeyMetrics(journey);
+      const durations = metrics[duration];
+      const result: JourneyResult = {
+        arrivalRate: round(perMinute / 60),
+        virtualUsers,
+        droppedJourneys: metrics[dropped]?.["count"] ?? 0,
+        // k6 reports Journey durations in milliseconds.
+        p99Seconds: durations === undefined ? 0 : round(percentile(durations, "p(99)") / 1000),
+      };
+      return [journey, result];
+    }),
+  ) as Record<JourneyName, JourneyResult>;
 }
 
 function groupResult(metrics: K6Summary["metrics"], group: JudgedGroup): GroupResult | undefined {

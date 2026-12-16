@@ -127,8 +127,10 @@ Fewer than 0.1% of a group's requests may fail, and a response with the wrong st
 A run has one of three outcomes:
 
 - **Targets met**: `make load` succeeds.
-- **Targets missed**: `make load` fails and names each request group that missed a Target, and by how much. If the Backend was so slow that every VU was busy and Journeys couldn't start on time, that is a missed Target too.
-- **Run invalid**: k6 couldn't start every Journey on time although it had VUs free, or every Target was met anyway. Then k6 itself couldn't keep up, the Backend didn't get the intended load, and slow responses might be k6's fault. It also fails `make load`. A judged request group without requests makes a run invalid too.
+- **Targets missed**: `make load` fails and names each request group that missed a Target, and by how much. If the Backend was so slow that all of a Journey's VUs were busy and its Journeys couldn't start on time, that is a missed Target too.
+- **Run invalid**: k6 couldn't start every Journey on time although that Journey had VUs free, or every Target was met anyway. Then k6 itself couldn't keep up, the Backend didn't get the intended load, and slow responses might be k6's fault. It also fails `make load`. A judged request group without requests makes a run invalid too.
+
+Each Journey has its own VUs, ten times its Arrival Rate, so one Journey can run out of them while the others have VUs free. k6 can't say how many of one Journey's VUs were busy, so the verdict works it out from how long that Journey's slowest 1% took: at 7 Journeys per second, Journeys of 11 seconds keep 77 VUs busy, more than its 70.
 
 k6 shows the Targets as thresholds at the end of a run. The outcome itself comes from the verdict logic in [`tools/`](tools/), which reads the saved results without k6 or Docker. `make test` tests it on saved results, in CI too.
 
