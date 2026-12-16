@@ -1,6 +1,7 @@
 /**
  * Commands around saved results. Run by make:
- * - `check-cpu-pinning`: stops if the configured CPU pinning can't be used
+ * - `check-cpu-pinning [--with-monitoring]`: stops if the configured CPU pinning can't be used,
+ *   including monitoring's with `--with-monitoring`
  * - `record <k6 summary> --rate <Journeys/s> --duration <k6 duration> --dataset <id> [--monitoring]`:
  *   saves a load test's results and its top database queries in `results/`, then judges them.
  *   `--monitoring` says that k6 sent its metrics to Prometheus
@@ -30,6 +31,7 @@ const { positionals, values } = parseArgs({
     duration: { type: "string" },
     dataset: { type: "string" },
     monitoring: { type: "boolean", default: false },
+    "with-monitoring": { type: "boolean", default: false },
   },
 });
 const [command, file] = positionals;
@@ -45,14 +47,18 @@ switch (command) {
     process.exitCode = report(required(file, "the results file"));
     break;
   case "queries":
-    process.stdout.write(topQueries("aligned"));
+    try {
+      process.stdout.write(topQueries("aligned"));
+    } catch (error) {
+      fail(`Couldn't read the top database queries: ${String(error)}`);
+    }
     break;
   default:
     fail(`Unknown command: ${command ?? "(none)"}. See tools/cli.ts.`);
 }
 
 function checkCpuPinning(): void {
-  const problems = cpuPinningProblems();
+  const problems = cpuPinningProblems(values["with-monitoring"]);
   if (problems.length > 0) {
     fail(
       [

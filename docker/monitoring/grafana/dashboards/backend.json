@@ -344,7 +344,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (request_group) (rate(k6_failed_responses_total[$__rate_interval])) / sum by (request_group) (rate(k6_http_reqs_total[$__rate_interval]))",
+          "expr": "(sum by (request_group) (rate(k6_checked_responses_total{failed=\"true\"}[$__rate_interval])) or 0 * sum by (request_group) (rate(k6_checked_responses_total[$__rate_interval]))) / sum by (request_group) (rate(k6_checked_responses_total[$__rate_interval]))",
           "legendFormat": "{{request_group}}",
           "range": true
         }

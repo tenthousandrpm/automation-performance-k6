@@ -27,7 +27,7 @@ down: ## Stop the Backend and monitoring, and keep their data
 	docker compose --profile monitoring down
 
 monitor: ## Start Prometheus and Grafana, and send them the metrics of the tests that follow
-	@npx tsx tools/cli.ts check-cpu-pinning
+	@npx tsx tools/cli.ts check-cpu-pinning --with-monitoring
 	docker compose --profile monitoring up --detach --wait prometheus cadvisor grafana
 	@echo "Grafana: http://$$(docker compose --profile monitoring port grafana 3000)"
 

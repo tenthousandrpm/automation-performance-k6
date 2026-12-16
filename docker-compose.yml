@@ -1,6 +1,6 @@
 # Each container is pinned to its own CPU cores, with both hardware threads of a core in the same
 # container. The defaults suit the 8-core reference machine, where CPUs n and n+8 share a core.
-# `make up` checks the pinning against this machine's cores. An empty value means not pinned.
+# `make up` and `make monitor` check the pinning against this machine's cores. An empty value means not pinned.
 x-monitoring-cpuset: &monitoring-cpuset "${MONITORING_CPUSET-0,6,7,8,14,15}"
 
 services:
