@@ -5,7 +5,7 @@ import { decideCapacity, plannedRates } from "./capacity.ts";
 import type { CapacityResults, Step } from "./results.ts";
 
 /**
- * A capacity test whose steps at 10 and 20 Journeys/s met every Target, and whose step at 30
+ * A capacity test whose Steps at 10 and 20 Journeys/s met every Target, and whose Step at 30
  * missed article-list's.
  */
 function savedRun(): CapacityResults {
@@ -13,15 +13,15 @@ function savedRun(): CapacityResults {
   return JSON.parse(readFileSync(url, "utf8")) as CapacityResults;
 }
 
-/** The saved run's step at `arrivalRate`. */
+/** The saved run's Step at `arrivalRate`. */
 function stepAt(results: CapacityResults, arrivalRate: number): Step {
   const step = results.steps.find((candidate) => candidate.arrivalRate === arrivalRate);
-  assert.ok(step, `The saved run has no step at ${String(arrivalRate)} Journeys/s`);
+  assert.ok(step, `The saved run has no Step at ${String(arrivalRate)} Journeys/s`);
   return step;
 }
 
 describe("deciding Capacity", () => {
-  it("is the last step before the one that missed a Target, which it names", () => {
+  it("is the last Step before the one that missed a Target, which it names", () => {
     assert.deepEqual(decideCapacity(savedRun()), {
       outcome: "found",
       capacity: 20,
@@ -35,7 +35,7 @@ describe("deciding Capacity", () => {
     });
   });
 
-  it("has no answer when the first step already missed a Target", () => {
+  it("has no answer when the first Step already missed a Target", () => {
     const results = savedRun();
     results.steps = results.steps.slice(0, 1);
     const write = stepAt(results, 10).measured.groups.write;
@@ -50,14 +50,14 @@ describe("deciding Capacity", () => {
     });
   });
 
-  it("isn't reached when every step up to the maximum met the Targets", () => {
+  it("isn't reached when every Step up to the maximum met the Targets", () => {
     const results = savedRun();
     results.plan.maximumRate = 25;
     results.steps = results.steps.slice(0, 2);
     assert.deepEqual(decideCapacity(results), { outcome: "not-reached", lastPassed: 20 });
   });
 
-  it("has no answer when k6 couldn't keep up, rather than taking that step as the Backend's limit", () => {
+  it("has no answer when k6 couldn't keep up, rather than taking that Step as the Backend's Capacity", () => {
     const results = savedRun();
     // The step also missed a Target, which might be k6's fault.
     stepAt(results, 30).measured.droppedJourneys = 40;
@@ -73,17 +73,21 @@ describe("deciding Capacity", () => {
     });
   });
 
-  it("has no answer when the test stopped before a step missed a Target or the maximum was reached", () => {
+  it("has no answer when the test stopped before a Step missed a Target or the maximum was reached", () => {
     const results = savedRun();
     results.steps = results.steps.slice(0, 2);
     assert.deepEqual(decideCapacity(results), { outcome: "incomplete", lastPassed: 20 });
+  });
+
+  it("has no answer when the test stopped before its first Step finished", () => {
+    const results = savedRun();
     results.steps = [];
     assert.deepEqual(decideCapacity(results), { outcome: "incomplete", lastPassed: null });
   });
 });
 
-describe("planning a capacity test's steps", () => {
-  it("raises the Arrival Rate from the first step by the increase, up to the maximum", () => {
+describe("planning a capacity test's Steps", () => {
+  it("raises the Arrival Rate from the first Step by the increase, up to the maximum", () => {
     const plan = { firstRate: 10, increase: 15, maximumRate: 50, stepSeconds: 120 };
     assert.deepEqual(plannedRates(plan), [10, 25, 40]);
   });

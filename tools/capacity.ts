@@ -1,7 +1,10 @@
 import type { CapacityPlan, CapacityResults } from "./results.ts";
 import { judge } from "./verdict.ts";
 
-/** A step that didn't meet every Target, and why. */
+/** How long each Step lasts, in seconds. */
+export const stepSeconds = 120;
+
+/** A Step that didn't meet every Target, and why. */
 export interface FailedStep {
   /** Journeys started per second. */
   arrivalRate: number;
@@ -9,12 +12,12 @@ export interface FailedStep {
 }
 
 /**
- * What a capacity test found. Capacity is the last step that met every Target, when a later step
+ * What a capacity test found. Capacity is the last Step that met every Target, when a later Step
  * missed one. Otherwise there is no answer:
- * - `none-passed`: the first step already missed a Target
- * - `not-reached`: every step up to the maximum met the Targets
- * - `invalid`: k6 couldn't keep up at a step, so that step says nothing about the Backend's limit
- * - `incomplete`: the test stopped before a step missed a Target or the maximum was reached
+ * - `none-passed`: the first Step already missed a Target
+ * - `not-reached`: every Step up to the maximum met the Targets
+ * - `invalid`: k6 couldn't keep up at a Step, so that Step says nothing about the Backend's Capacity
+ * - `incomplete`: the test stopped before a Step missed a Target or the maximum was reached
  */
 export type CapacityDecision =
   | { outcome: "found"; capacity: number; firstFailed: FailedStep }
@@ -23,7 +26,7 @@ export type CapacityDecision =
   | { outcome: "invalid"; lastPassed: number | null; invalidStep: FailedStep }
   | { outcome: "incomplete"; lastPassed: number | null };
 
-/** The Arrival Rates of a capacity test's steps, lowest first. */
+/** The Arrival Rates of a capacity test's Steps, lowest first. */
 export function plannedRates({ firstRate, increase, maximumRate }: CapacityPlan): number[] {
   if (!(increase > 0)) {
     throw new Error(`The increase must be above 0, not ${String(increase)}.`);
@@ -38,19 +41,20 @@ export function plannedRates({ firstRate, increase, maximumRate }: CapacityPlan)
 }
 
 /**
- * Decides Capacity from a capacity test's saved steps. Each step is judged on its own requests,
- * and steps after the first that didn't meet every Target don't count.
+ * Decides Capacity from a capacity test's saved Steps. Each Step is judged on its own requests,
+ * and Steps after the first that didn't meet every Target don't count.
  */
 export function decideCapacity({ plan, steps }: CapacityResults): CapacityDecision {
-  const index = steps.findIndex((step) => judge(step).outcome !== "met");
+  const verdicts = steps.map((step) => judge(step));
+  const index = verdicts.findIndex((verdict) => verdict.outcome !== "met");
   const failed = steps[index];
-  if (failed === undefined) {
+  const verdict = verdicts[index];
+  if (failed === undefined || verdict === undefined) {
     const lastPassed = steps.at(-1)?.arrivalRate ?? null;
     return lastPassed !== null && steps.length >= plannedRates(plan).length
       ? { outcome: "not-reached", lastPassed }
       : { outcome: "incomplete", lastPassed };
   }
-  const verdict = judge(failed);
   const firstFailed = { arrivalRate: failed.arrivalRate, problems: verdict.problems };
   const passed = steps[index - 1];
   if (verdict.outcome === "invalid") {

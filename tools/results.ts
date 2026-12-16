@@ -21,9 +21,9 @@ export interface LoadResults extends RunRecord, Step {
 }
 
 /**
- * A capacity test: the Workload at a rising Arrival Rate, one step after another. The steps that
- * ran are saved in order. The test stops after the first step that didn't meet every Target, so
- * the planned steps may not all be there.
+ * A capacity test: the Workload at a rising Arrival Rate, one Step after another. The Steps that
+ * ran are saved in order. The test stops after the first Step that didn't meet every Target, so
+ * the planned Steps may not all be there.
  */
 export interface CapacityResults extends RunRecord {
   test: "capacity";
@@ -31,11 +31,11 @@ export interface CapacityResults extends RunRecord {
   steps: Step[];
 }
 
-/** The Arrival Rates a capacity test steps through, in Journeys per second. */
+/** The Arrival Rates a capacity test's Steps go through, in Journeys per second. */
 export interface CapacityPlan {
   firstRate: number;
   increase: number;
-  /** No step goes above it. */
+  /** No Step goes above it. */
   maximumRate: number;
   stepSeconds: number;
 }

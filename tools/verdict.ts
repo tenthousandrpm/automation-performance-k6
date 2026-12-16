@@ -21,7 +21,7 @@ export interface Verdict {
 }
 
 /**
- * Decides the outcome of a run, or of one step of a capacity test, from what it measured.
+ * Decides the outcome of a run, or of one Step of a capacity test, from what it measured.
  *
  * Journeys that didn't start on time have two possible causes. If every VU was busy and a Target
  * was missed, the Backend was too slow to finish Journeys, which is a missed Target. Otherwise k6

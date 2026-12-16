@@ -144,14 +144,14 @@ Each run saves its results in `results/`: the Arrival Rate and Workload, Journey
 | `RATE_INCREASE` | 10      | How much each Step adds, Journeys/s  |
 | `MAX_RATE`      | 100     | No Step goes above it, in Journeys/s |
 
-For example `make capacity FIRST_RATE=20 RATE_INCREASE=5 MAX_RATE=60`. With the defaults, the test lasts at most about 20 minutes, plus the logins before each Step. `STEP_DURATION=20s` shortens the Steps to try the test out, but Capacity is measured with 2-minute Steps.
+For example `make capacity FIRST_RATE=20 RATE_INCREASE=5 MAX_RATE=60`. With the defaults, the test lasts at most about 20 minutes, plus the logins before each Step. To try it out quickly, run only two Steps, such as `FIRST_RATE=2 RATE_INCREASE=2 MAX_RATE=4`.
 
 Each Step is a k6 run of its own, judged on its own requests exactly like a load test at that rate ([ADR 0003](docs/adr/0003-run-each-capacity-step-in-its-own-k6-run.md)). The test stops after the first Step that doesn't meet every Target. The report shows every Step, and then one of these:
 
 - **Capacity found**: names the last Step that met every Target, which is Capacity, and the first Step that missed one, with the Targets it missed. `make capacity` succeeds.
 - **No Step met the Targets**: even the first Step missed one. Start lower.
 - **Capacity wasn't reached**: every Step up to `MAX_RATE` met every Target. Go higher.
-- **Invalid**: k6 couldn't keep up at a Step, so that Step says nothing about the Backend's limit, and is never taken as it. The report still names the last Step that met every Target.
+- **Invalid**: k6 couldn't keep up at a Step, so that Step says nothing about the Backend's Capacity, and is never taken as it. The report still names the last Step that met every Target.
 - **Incomplete**: the test stopped early, for example because k6 failed.
 
 Each of these except the first fails `make capacity`. The results are saved after every Step in `results/capacity-....json`, with the same setup and versions as a load test's, and the top database queries of the whole test next to them. `make judge` reports them again. Capacity is only published once three separate runs agree.

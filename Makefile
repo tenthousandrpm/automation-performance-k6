@@ -7,12 +7,10 @@ DATASET := docker compose run --rm --env PYTHONPATH=/app --volume "$(CURDIR)/dat
 # smoke test's length, so the load test's default is kept apart.
 RATE ?= 10
 LOAD_DURATION = $(or $(DURATION),10m)
-# The capacity test's steps, in Journeys per second, and how long each lasts. A shorter step is
-# only for trying the test out: Capacity is measured with 2-minute steps.
+# The capacity test's Steps, in Journeys per second.
 FIRST_RATE ?= 10
 RATE_INCREASE ?= 10
 MAX_RATE ?= 100
-STEP_DURATION ?= 2m
 # While monitoring runs, k6 also sends its metrics to Prometheus, and its CPU pinning is checked
 # with the others'. Tests run the same without it.
 MONITORING = $(shell docker compose --profile monitoring ps --quiet --status running prometheus 2>/dev/null)
@@ -48,22 +46,16 @@ snapshot: ## Generate the Dataset again and save it
 smoke: restore ## Check that the tests and the Backend work, in about a minute. Longer with DURATION=6m
 	docker compose run --rm k6 run $(K6_OUT) $(if $(DURATION),--env DURATION=$(DURATION)) /src/tests/smoke.ts
 
-# k6 exits with 99 when a threshold failed. The verdict decides the outcome then, as it does
-# otherwise. k6 runs as the current user, so that it can write the summary into results/.
 load: up restore ## Run the Workload at RATE Journeys/s for DURATION (10m), and judge it against the Targets
-	@mkdir -p results
 	@dataset=$$($(DATASET) identify) || exit $$?; \
-	docker compose run --rm --user "$$(id -u):$$(id -g)" --volume "$(CURDIR)/results:/results" k6 \
-		run $(K6_OUT) --env RATE=$(RATE) --env DURATION=$(LOAD_DURATION) --summary-export /results/k6-summary.json /src/tests/load.ts; \
-	status=$$?; if [ $$status -ne 0 ] && [ $$status -ne 99 ]; then exit $$status; fi; \
-	npx tsx tools/cli.ts record results/k6-summary.json --rate $(RATE) --duration $(LOAD_DURATION) --dataset "$$dataset" $(if $(K6_OUT),--monitoring)
+	npx tsx tools/cli.ts load --rate $(RATE) --duration $(LOAD_DURATION) --dataset "$$dataset" $(if $(K6_OUT),--monitoring)
 
-# Restores the Dataset once: each step starts where the one before it left off, as with a load that
+# Restores the Dataset once: each Step starts where the one before it left off, as with a load that
 # keeps rising.
 capacity: up restore ## Raise the Arrival Rate every 2 minutes until a Target is missed, and report Capacity
 	@dataset=$$($(DATASET) identify) || exit $$?; \
-	npx tsx tools/cli.ts capacity --first $(FIRST_RATE) --increase $(RATE_INCREASE) --maximum $(MAX_RATE) \
-		--step-duration $(STEP_DURATION) --dataset "$$dataset" $(if $(K6_OUT),--monitoring)
+	npx tsx tools/cli.ts capacity --first-rate $(FIRST_RATE) --rate-increase $(RATE_INCREASE) --max-rate $(MAX_RATE) \
+		--dataset "$$dataset" $(if $(K6_OUT),--monitoring)
 
 judge: ## Judge saved results again: make judge RESULTS=results/load-....json
 	@npx tsx tools/cli.ts judge $(RESULTS)

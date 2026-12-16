@@ -2,30 +2,29 @@
  * Commands around saved results. Run by make:
  * - `check-cpu-pinning [--with-monitoring]`: stops if the configured CPU pinning can't be used,
  *   including monitoring's with `--with-monitoring`
- * - `record <k6 summary> --rate <Journeys/s> --duration <k6 duration> --dataset <id> [--monitoring]`:
- *   saves a load test's results and its top database queries in `results/`, then judges them.
- *   `--monitoring` says that k6 sent its metrics to Prometheus
- * - `capacity --first <Journeys/s> --increase <Journeys/s> --maximum <Journeys/s>
- *   --step-duration <k6 duration> --dataset <id> [--monitoring]`: runs a capacity test, one k6 run
- *   per step, until a step doesn't meet every Target or the maximum is reached. Saves its results
- *   and top database queries in `results/`, then decides Capacity
+ * - `load --rate <Journeys/s> --duration <k6 duration> --dataset <id> [--monitoring]`: runs a load
+ *   test, saves its results and top database queries in `results/`, then judges them.
+ *   `--monitoring` makes k6 send its metrics to Prometheus
+ * - `capacity --first-rate <Journeys/s> --rate-increase <Journeys/s> --max-rate <Journeys/s>
+ *   --dataset <id> [--monitoring]`: runs a capacity test, one k6 run per Step, until a Step doesn't
+ *   meet every Target or the maximum is reached. Saves its results and top database queries in
+ *   `results/`, then decides Capacity
  * - `judge <results file>`: judges saved results again, of either test
  * - `queries`: prints the database queries that took the most time since the last restore
  *
  * After judging a load test, the exit code is 0 if the Targets were met, 1 if one was missed and 2
  * if the run is invalid. After a capacity test, it is 0 if Capacity was found, 1 if the Backend
- * met the Targets at no step or at every step, and 2 if the test is invalid or stopped early. A
+ * met the Targets at no Step or at every Step, and 2 if the test is invalid or stopped early. A
  * command that couldn't do its work exits with 3.
  */
 
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { latencyTargets, workloadGroups } from "../src/targets.ts";
 import { workload } from "../src/workload.ts";
-import { type CapacityDecision, decideCapacity, plannedRates } from "./capacity.ts";
-import { measuredFromK6 } from "./k6-summary.ts";
-import type { CapacityResults, LoadResults, SavedResults, Step } from "./results.ts";
+import { type CapacityDecision, decideCapacity, plannedRates, stepSeconds } from "./capacity.ts";
+import { runWorkload } from "./k6.ts";
+import type { CapacityResults, LoadResults, SavedResults } from "./results.ts";
 import { topQueries } from "./queries.ts";
 import { collectSetup, cpuPinningProblems } from "./setup.ts";
 import { judge, type Outcome } from "./verdict.ts";
@@ -49,10 +48,9 @@ const { positionals, values } = parseArgs({
   options: {
     rate: { type: "string" },
     duration: { type: "string" },
-    first: { type: "string" },
-    increase: { type: "string" },
-    maximum: { type: "string" },
-    "step-duration": { type: "string" },
+    "first-rate": { type: "string" },
+    "rate-increase": { type: "string" },
+    "max-rate": { type: "string" },
     dataset: { type: "string" },
     monitoring: { type: "boolean", default: false },
     "with-monitoring": { type: "boolean", default: false },
@@ -64,8 +62,8 @@ switch (command) {
   case "check-cpu-pinning":
     checkCpuPinning();
     break;
-  case "record":
-    process.exitCode = report(record(required(file, "the k6 summary")));
+  case "load":
+    process.exitCode = report(runLoadTest());
     break;
   case "capacity":
     process.exitCode = report(runCapacityTest());
@@ -97,42 +95,44 @@ function checkCpuPinning(): void {
   }
 }
 
-/** Saves the results of the run that wrote `summaryPath`, deletes the summary, and returns the saved file. */
-function record(summaryPath: string): string {
-  const arrivalRate = Number(required(values.rate, "--rate"));
-  const duration = required(values.duration, "--duration");
-  const durationSeconds = parseDuration(duration);
+/** Runs a load test, and returns the file its results are saved in. */
+function runLoadTest(): string {
+  const arrivalRate = positiveNumber(values.rate, "--rate");
+  const durationSeconds = parseDuration(required(values.duration, "--duration"));
+  const setup = collectSetup(datasetOption(), values.monitoring);
+  const measured = runWorkload(arrivalRate, durationSeconds, values.monitoring);
+  if (measured === undefined) {
+    fail("The load test stopped.");
+  }
   const results: LoadResults = {
     test: "load",
     finishedAt: new Date().toISOString(),
     arrivalRate,
     durationSeconds,
     workload,
-    setup: collectSetup(datasetOption(), values.monitoring),
-    measured: measuredFromK6(readFileSync(summaryPath, "utf8"), durationSeconds),
+    setup,
+    measured,
   };
   const path = save(results);
   saveTopQueries(path);
-  // It holds the tokens of the users that logged in.
-  rmSync(summaryPath);
   return path;
 }
 
 /**
- * Runs a capacity test and returns the file its results are saved in. Each step is a k6 run of its
- * own, so that it is judged on its own requests. The results are saved after every step, so that
- * a test that stops early keeps the steps it ran.
+ * Runs a capacity test and returns the file its results are saved in. Each Step is a k6 run of its
+ * own, so that it is judged on its own requests. The results are saved after every Step, so that
+ * a test that stops early keeps the Steps it ran.
  */
 function runCapacityTest(): string {
   const plan = {
-    firstRate: positiveNumber(values.first, "--first"),
-    increase: positiveNumber(values.increase, "--increase"),
-    maximumRate: positiveNumber(values.maximum, "--maximum"),
-    stepSeconds: parseDuration(required(values["step-duration"], "--step-duration")),
+    firstRate: positiveNumber(values["first-rate"], "--first-rate"),
+    increase: positiveNumber(values["rate-increase"], "--rate-increase"),
+    maximumRate: positiveNumber(values["max-rate"], "--max-rate"),
+    stepSeconds,
   };
   if (plan.maximumRate < plan.firstRate) {
     fail(
-      `The maximum, ${String(plan.maximumRate)}, is below the first step, ${String(plan.firstRate)}.`,
+      `The maximum, ${String(plan.maximumRate)}, is below the first Step, ${String(plan.firstRate)}.`,
     );
   }
   const results: CapacityResults = {
@@ -149,10 +149,11 @@ function runCapacityTest(): string {
     console.log(
       `\nStep ${String(index + 1)} of at most ${String(rates.length)}: ${String(arrivalRate)} Journeys/s for ${String(plan.stepSeconds)} s`,
     );
-    const step = runStep(arrivalRate, plan.stepSeconds);
-    if (step === undefined) {
+    const measured = runWorkload(arrivalRate, stepSeconds, values.monitoring);
+    if (measured === undefined) {
       break;
     }
+    const step = { arrivalRate, durationSeconds: stepSeconds, measured };
     results.steps.push(step);
     results.finishedAt = new Date().toISOString();
     save(results, path);
@@ -164,54 +165,6 @@ function runCapacityTest(): string {
   }
   saveTopQueries(path);
   return path;
-}
-
-/**
- * Runs the Workload at `arrivalRate` for `seconds` in k6, and returns what it measured, or
- * `undefined` if k6 failed. The load test's script does this, so the steps measure exactly what a
- * load test at their rate would.
- */
-function runStep(arrivalRate: number, seconds: number): Step | undefined {
-  const summaryPath = "results/k6-summary.json";
-  rmSync(summaryPath, { force: true });
-  const uid = process.getuid?.() ?? 0;
-  const gid = process.getgid?.() ?? 0;
-  const k6 = spawnSync(
-    "docker",
-    [
-      "compose",
-      "run",
-      "--rm",
-      // As the current user, so that k6 can write the summary into results/.
-      "--user",
-      `${String(uid)}:${String(gid)}`,
-      "--volume",
-      `${process.cwd()}/results:/results`,
-      "k6",
-      "run",
-      ...(values.monitoring ? ["--out", "experimental-prometheus-rw"] : []),
-      "--env",
-      `RATE=${String(arrivalRate)}`,
-      "--env",
-      `DURATION=${String(seconds)}s`,
-      "--summary-export",
-      `/${summaryPath}`,
-      "/src/tests/load.ts",
-    ],
-    { stdio: "inherit" },
-  );
-  // k6 exits with 99 when a threshold failed. The verdict decides the outcome then, as it does
-  // otherwise.
-  if ((k6.status !== 0 && k6.status !== 99) || !existsSync(summaryPath)) {
-    console.error(
-      `k6 failed (${k6.error?.message ?? `exit code ${String(k6.status ?? k6.signal)}`}), so the test stopped.`,
-    );
-    return undefined;
-  }
-  const measured = measuredFromK6(readFileSync(summaryPath, "utf8"), seconds);
-  // It holds the tokens of the users that logged in.
-  rmSync(summaryPath);
-  return { arrivalRate, durationSeconds: seconds, measured };
 }
 
 /** Saves `results` in `path`, or in a new file named after the test and when it finished. */
@@ -322,33 +275,33 @@ function capacityLines(decision: CapacityDecision): string[] {
   const problems = (list: string[]) => list.map((problem) => `  ${problem}`);
   const lastPassed = (journeysPerSecond: number | null) =>
     journeysPerSecond === null
-      ? "No step met every Target before it."
-      : `The last step that met every Target was ${rate(journeysPerSecond)}.`;
+      ? "No Step met every Target before it."
+      : `The last Step that met every Target was ${rate(journeysPerSecond)}.`;
   switch (decision.outcome) {
     case "found":
       return [
-        `Capacity: ${rate(decision.capacity)}, the last step that met every Target.`,
-        `The first step that missed one was ${rate(decision.firstFailed.arrivalRate)}:`,
+        `Capacity: ${rate(decision.capacity)}, the last Step that met every Target.`,
+        `The first Step that missed one was ${rate(decision.firstFailed.arrivalRate)}:`,
         ...problems(decision.firstFailed.problems),
       ];
     case "none-passed":
       return [
-        `No Capacity: the first step, ${rate(decision.firstFailed.arrivalRate)}, already missed a Target. Start lower with FIRST_RATE:`,
+        `No Capacity: the first Step, ${rate(decision.firstFailed.arrivalRate)}, already missed a Target. Start lower with FIRST_RATE:`,
         ...problems(decision.firstFailed.problems),
       ];
     case "not-reached":
       return [
-        `Capacity wasn't reached: every step up to the maximum, ${rate(decision.lastPassed)}, met every Target. Go higher with MAX_RATE.`,
+        `Capacity wasn't reached: every Step up to the maximum, ${rate(decision.lastPassed)}, met every Target. Go higher with MAX_RATE.`,
       ];
     case "invalid":
       return [
-        `No Capacity: the step at ${rate(decision.invalidStep.arrivalRate)} is invalid, so it says nothing about the Backend's limit:`,
+        `No Capacity: the Step at ${rate(decision.invalidStep.arrivalRate)} is invalid, so it says nothing about the Backend's Capacity:`,
         ...problems(decision.invalidStep.problems),
         lastPassed(decision.lastPassed),
       ];
     case "incomplete":
       return [
-        "No Capacity: the test stopped before a step missed a Target or the maximum was reached.",
+        "No Capacity: the test stopped before a Step missed a Target or the maximum was reached.",
         lastPassed(decision.lastPassed),
       ];
   }
