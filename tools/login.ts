@@ -1,6 +1,6 @@
 import type { LoginResults, LoginStep } from "./results.ts";
 import { decideSteps, type StepsDecision } from "./steps.ts";
-import { missedTargets, type Verdict } from "./verdict.ts";
+import { busyVirtualUsers, missedTargets, type Verdict } from "./verdict.ts";
 
 /**
  * Decides the highest rate at which the Backend handles logins within their Target: the last Step
@@ -25,10 +25,10 @@ export function judgeLoginStep({ loginRate, measured }: LoginStep): Verdict {
   }
   const missed = missedTargets("login", measured.login);
   const { droppedLogins, p99Seconds, virtualUsers } = measured;
-  const busyVirtualUsers = loginRate * p99Seconds;
-  if (droppedLogins > 0 && busyVirtualUsers < virtualUsers) {
+  const busy = busyVirtualUsers(loginRate, p99Seconds);
+  if (droppedLogins > 0 && busy < virtualUsers) {
     return invalid(
-      `${String(droppedLogins)} logins didn't start on time, although their slowest took ${String(p99Seconds)} s, short enough for ${String(Math.ceil(busyVirtualUsers))} of the Step's ${String(virtualUsers)} VUs`,
+      `${String(droppedLogins)} logins didn't start on time, although their slowest took ${String(p99Seconds)} s, short enough for ${String(Math.ceil(busy))} of the Step's ${String(virtualUsers)} VUs`,
     );
   }
   if (droppedLogins > 0) {

@@ -29,7 +29,7 @@ How many **Journeys** start per second, however quickly the **Backend** answers.
 _Avoid_: Virtual users, concurrency, throughput
 
 **Step**:
-One rate in a test whose rate rises: an **Arrival Rate** held for 2 minutes in a capacity test, or a rate of logins held for 30 seconds in the login test. Each is judged against the **Targets** on its own requests. **Capacity** is the last **Step** of a capacity test that met every **Target**.
+One rate in a test whose rate rises, held for a fixed time and judged against the **Targets** on its own requests: an **Arrival Rate** for 2 minutes in a capacity test, or a rate of logins for 30 seconds in the login test.
 _Avoid_: Stage, level
 
 **Dataset**:

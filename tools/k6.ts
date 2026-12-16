@@ -29,7 +29,7 @@ export function runWorkload(
  * Step's figures, or `undefined` if k6 failed. With `monitoring`, k6 also sends its metrics to
  * Prometheus.
  */
-export function runLoginTest(plan: LoginPlan, monitoring: boolean): LoginStep[] | undefined {
+export function runLoginSteps(plan: LoginPlan, monitoring: boolean): LoginStep[] | undefined {
   const summary = runK6(
     "login.ts",
     { FIRST_RATE: String(plan.firstRate), RATE_INCREASE: String(plan.increase) },
@@ -80,7 +80,7 @@ function runK6(
     }
     return readFileSync(summaryPath, "utf8");
   } finally {
-    // The load test's holds the tokens of the users that logged in.
+    // The load test's summary holds the tokens of the users that logged in.
     rmSync(summaryPath, { force: true });
   }
 }

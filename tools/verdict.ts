@@ -124,7 +124,15 @@ function judgeDroppedPerJourney(
 
 /** How many VUs a Journey would keep busy at once if all its Journeys were as slow as its slowest 1%. */
 function slowestJourneysBusyVUs({ arrivalRate, p99Seconds }: JourneyResult): number {
-  return arrivalRate * p99Seconds;
+  return busyVirtualUsers(arrivalRate, p99Seconds);
+}
+
+/**
+ * How many VUs work started at `ratePerSecond` keeps busy at once, if all of it takes as long as
+ * its slowest 1%, `p99Seconds`.
+ */
+export function busyVirtualUsers(ratePerSecond: number, p99Seconds: number): number {
+  return ratePerSecond * p99Seconds;
 }
 
 /** A request group that has Targets. */

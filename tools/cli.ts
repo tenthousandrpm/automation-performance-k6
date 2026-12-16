@@ -26,19 +26,18 @@
  *
  * After judging a load test, the exit code is 0 if the Targets were met, 1 if one was missed and 2
  * if the run is invalid. After a capacity test, it is 0 if Capacity was found, 1 if the Backend
- * met the Targets at no Step or at every Step, and 2 if the test is invalid or stopped early, and
- * the same after the login test, for its highest login rate. After
- * comparing with the Baseline, it is 0 if there is no Regression, 1 if there is one, and 2 if the
+ * met the Targets at no Step or at every Step, and 2 if the test is invalid or stopped early. The
+ * login test exits the same way for its highest login rate. After comparing with the Baseline, it is 0 if there is no Regression, 1 if there is one, and 2 if the
  * runs can't be compared or either is invalid. A command that couldn't do its work exits with 3.
  */
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { loginStepSeconds, loginSteps } from "../src/login.ts";
 import { latencyTargets, workloadGroups } from "../src/targets.ts";
 import { workload } from "../src/workload.ts";
-import { type CapacityDecision, decideCapacity, plannedRates, stepSeconds } from "./capacity.ts";
-import { loginStepSeconds, loginSteps } from "../src/login.ts";
-import { runLoginTest, runWorkload } from "./k6.ts";
+import { decideCapacity, plannedRates, stepSeconds } from "./capacity.ts";
+import { runLoginSteps, runWorkload } from "./k6.ts";
 import { decideLoginRate, judgeLoginStep } from "./login.ts";
 import { topQueries } from "./queries.ts";
 import {
@@ -74,6 +73,36 @@ const stepsExitCodes: Record<StepsDecision["outcome"], number> = {
   incomplete: 2,
 };
 
+/** How a test whose rate rises in Steps words its outcome. */
+interface StepsWording {
+  /** A rate with its unit. */
+  rate: (rate: number) => string;
+  /** What the Steps are judged against, such as "every Target". */
+  target: string;
+  /** The first line when a later Step missed the Target, given the answer. */
+  found: (lastPassed: string) => string;
+  /** The settings that start the test lower, and that take it higher. */
+  lower: string;
+  higher: string;
+}
+
+const capacityWording: StepsWording = {
+  rate: (journeysPerSecond) => `${String(journeysPerSecond)} Journeys/s`,
+  target: "every Target",
+  found: (lastPassed) => `Capacity: ${lastPassed}, the last Step that met every Target.`,
+  lower: "FIRST_RATE",
+  higher: "MAX_RATE",
+};
+
+const loginWording: StepsWording = {
+  rate: (loginsPerSecond) => `${String(loginsPerSecond)} logins/s`,
+  target: "the login Target",
+  found: (lastPassed) =>
+    `Highest login rate within the Target: ${lastPassed}, the last Step that met it.`,
+  lower: "LOGIN_FIRST_RATE",
+  higher: "LOGIN_FIRST_RATE or LOGIN_RATE_INCREASE",
+};
+
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
@@ -101,7 +130,7 @@ switch (command) {
     process.exitCode = report(runCapacityTest());
     break;
   case "login":
-    process.exitCode = report(runLoginTestAndSave());
+    process.exitCode = report(runLoginTest());
     break;
   case "judge":
     process.exitCode = report(required(file, "the results file"));
@@ -250,7 +279,7 @@ function runCapacityTest(): string {
 }
 
 /** Runs the login test, and returns the file its results are saved in. */
-function runLoginTestAndSave(): string {
+function runLoginTest(): string {
   const plan = {
     firstRate: positiveNumber(values["first-rate"], "--first-rate"),
     increase: positiveNumber(values["rate-increase"], "--rate-increase"),
@@ -258,7 +287,7 @@ function runLoginTestAndSave(): string {
     stepSeconds: loginStepSeconds,
   };
   const setup = collectSetup(datasetOption(), values.monitoring);
-  const steps = runLoginTest(plan, values.monitoring);
+  const steps = runLoginSteps(plan, values.monitoring);
   if (steps === undefined) {
     fail("The login test stopped.");
   }
@@ -530,49 +559,11 @@ function reportCapacity(results: CapacityResults, path: string): number {
       ...rows,
     ]),
     "",
-    ...capacityLines(decision),
+    ...stepsLines(decision, capacityWording),
     `Results: ${path}`,
   ];
   console.log(lines.join("\n"));
   return stepsExitCodes[decision.outcome];
-}
-
-/** What a capacity test found, in words. */
-function capacityLines(decision: CapacityDecision): string[] {
-  const rate = (journeysPerSecond: number) => `${String(journeysPerSecond)} Journeys/s`;
-  const problems = (list: string[]) => list.map((problem) => `  ${problem}`);
-  const lastPassed = (journeysPerSecond: number | null) =>
-    journeysPerSecond === null
-      ? "No Step met every Target before it."
-      : `The last Step that met every Target was ${rate(journeysPerSecond)}.`;
-  switch (decision.outcome) {
-    case "found":
-      return [
-        `Capacity: ${rate(decision.lastPassed)}, the last Step that met every Target.`,
-        `The first Step that missed one was ${rate(decision.firstFailed.rate)}:`,
-        ...problems(decision.firstFailed.problems),
-      ];
-    case "none-passed":
-      return [
-        `No Capacity: the first Step, ${rate(decision.firstFailed.rate)}, already missed a Target. Start lower with FIRST_RATE:`,
-        ...problems(decision.firstFailed.problems),
-      ];
-    case "not-reached":
-      return [
-        `Capacity wasn't reached: every Step up to the maximum, ${rate(decision.lastPassed)}, met every Target. Go higher with MAX_RATE.`,
-      ];
-    case "invalid":
-      return [
-        `No Capacity: the Step at ${rate(decision.invalidStep.rate)} is invalid, so it says nothing about the Backend's Capacity:`,
-        ...problems(decision.invalidStep.problems),
-        lastPassed(decision.lastPassed),
-      ];
-    case "incomplete":
-      return [
-        "No Capacity: the test stopped before a Step missed a Target or the maximum was reached.",
-        lastPassed(decision.lastPassed),
-      ];
-  }
 }
 
 function reportLogin(results: LoginResults, path: string): number {
@@ -601,7 +592,7 @@ function reportLogin(results: LoginResults, path: string): number {
       ...rows,
     ]),
     "",
-    ...loginLines(decision),
+    ...stepsLines(decision, loginWording),
     "",
     "Logins are slow on purpose: the Backend checks each password with Django's default hasher,",
     "PBKDF2 with a million rounds, so that stolen password hashes are expensive to guess. A low",
@@ -612,29 +603,29 @@ function reportLogin(results: LoginResults, path: string): number {
   return stepsExitCodes[decision.outcome];
 }
 
-/** What the login test found, in words. */
-function loginLines(decision: StepsDecision): string[] {
-  const rate = (loginsPerSecond: number) => `${String(loginsPerSecond)} logins/s`;
+/** What a test whose rate rises in Steps found, in words. */
+function stepsLines(decision: StepsDecision, wording: StepsWording): string[] {
+  const { rate, target } = wording;
   const problems = (list: string[]) => list.map((problem) => `  ${problem}`);
-  const lastPassed = (loginsPerSecond: number | null) =>
-    loginsPerSecond === null
-      ? "No Step met the login Target before it."
-      : `The last Step that met the login Target was ${rate(loginsPerSecond)}.`;
+  const lastPassed = (passed: number | null) =>
+    passed === null
+      ? `No Step met ${target} before it.`
+      : `The last Step that met ${target} was ${rate(passed)}.`;
   switch (decision.outcome) {
     case "found":
       return [
-        `Highest login rate within the Target: ${rate(decision.lastPassed)}, the last Step that met it.`,
+        wording.found(rate(decision.lastPassed)),
         `The first Step that missed it was ${rate(decision.firstFailed.rate)}:`,
         ...problems(decision.firstFailed.problems),
       ];
     case "none-passed":
       return [
-        `No answer: the first Step, ${rate(decision.firstFailed.rate)}, already missed the login Target. Start lower with LOGIN_FIRST_RATE:`,
+        `No answer: the first Step, ${rate(decision.firstFailed.rate)}, already missed ${target}. Start lower with ${wording.lower}:`,
         ...problems(decision.firstFailed.problems),
       ];
     case "not-reached":
       return [
-        `The limit wasn't reached: every Step up to ${rate(decision.lastPassed)} met the login Target. Go higher with LOGIN_FIRST_RATE or LOGIN_RATE_INCREASE.`,
+        `The limit wasn't reached: every Step up to the last, ${rate(decision.lastPassed)}, met ${target}. Go higher with ${wording.higher}.`,
       ];
     case "invalid":
       return [
@@ -644,7 +635,7 @@ function loginLines(decision: StepsDecision): string[] {
       ];
     case "incomplete":
       return [
-        "No answer: the test stopped before a Step missed the login Target.",
+        `No answer: the test stopped before a Step missed ${target} or every Step ran.`,
         lastPassed(decision.lastPassed),
       ];
   }
