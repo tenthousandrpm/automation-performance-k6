@@ -69,6 +69,8 @@ export interface Setup {
    * metrics, which is extra work for k6. Missing in results saved before it was recorded.
    */
   monitoring?: boolean;
+  /** Gunicorn's workers in the Backend. Missing in results saved before it was recorded. */
+  gunicornWorkers?: number;
   versions: Record<string, string>;
   /** The identifier of the Dataset the run started from. */
   dataset: string;

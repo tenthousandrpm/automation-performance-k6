@@ -42,6 +42,8 @@ services:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/realworld
       ALLOWED_HOSTS: backend;localhost;127.0.0.1
       DEBUG: "false"
+      # 4 is part of the fixed setup. Fewer only to show that the Regression check catches it.
+      GUNICORN_WORKERS: "${GUNICORN_WORKERS:-4}"
     depends_on:
       db:
         condition: service_healthy

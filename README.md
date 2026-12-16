@@ -4,7 +4,7 @@
 
 Performance tests in TypeScript and [k6](https://k6.io/) for a [RealWorld](https://github.com/realworld-apps/realworld) Backend. The goal is to find how much load the Backend can take on a fixed setup, what limits it, and whether a change made it slower.
 
-This is work in progress. So far there are a smoke test, a load test, a capacity test, monitoring and the [first Findings](#capacity-on-the-reference-machine), and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
+This is work in progress. So far there are a smoke test, a load test, a capacity test, a [Regression check](#the-regression-check), monitoring and the [first Findings](#capacity-on-the-reference-machine), and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
 
 ## Getting started
 
@@ -22,22 +22,26 @@ Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled
 
 ## Commands
 
-| Command         | What it does                                                                                                                     |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `make setup`    | Fetches the Backend and installs the development dependencies                                                                    |
-| `make up`       | Starts the Backend and waits until it is ready                                                                                   |
-| `make down`     | Stops the Backend and monitoring, and keeps their data                                                                           |
-| `make monitor`  | Starts Prometheus and Grafana, and sends them the metrics of the tests that follow                                               |
-| `make restore`  | Puts the Backend's database back to the Dataset                                                                                  |
-| `make snapshot` | Generates the Dataset again and saves it                                                                                         |
-| `make smoke`    | Restores the Dataset, then checks that the tests and the Backend work, in about a minute. `DURATION=6m` makes it longer          |
-| `make load`     | Restores the Dataset, runs the Workload at Normal Load (`RATE`, 14 Journeys per second) for `DURATION` (10m), and judges the run |
-| `make capacity` | Restores the Dataset, raises the Arrival Rate every 2 minutes until a Target is missed, and reports Capacity                     |
-| `make judge`    | Judges saved results again: `make judge RESULTS=results/load-....json`                                                           |
-| `make queries`  | Shows the database queries that took the most time since the last restore                                                        |
-| `make test`     | Tests the verdict logic on saved results, without Docker                                                                         |
-| `make lint`     | Checks lint rules, formatting and types                                                                                          |
-| `make format`   | Fixes lint problems and formats the code                                                                                         |
+| Command           | What it does                                                                                                                     |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `make setup`      | Fetches the Backend and installs the development dependencies                                                                    |
+| `make up`         | Starts the Backend and waits until it is ready                                                                                   |
+| `make down`       | Stops the Backend and monitoring, and keeps their data                                                                           |
+| `make monitor`    | Starts Prometheus and Grafana, and sends them the metrics of the tests that follow                                               |
+| `make restore`    | Puts the Backend's database back to the Dataset                                                                                  |
+| `make snapshot`   | Generates the Dataset again and saves it                                                                                         |
+| `make smoke`      | Restores the Dataset, then checks that the tests and the Backend work, in about a minute. `DURATION=6m` makes it longer          |
+| `make load`       | Restores the Dataset, runs the Workload at Normal Load (`RATE`, 14 Journeys per second) for `DURATION` (10m), and judges the run |
+| `make capacity`   | Restores the Dataset, raises the Arrival Rate every 2 minutes until a Target is missed, and reports Capacity                     |
+| `make judge`      | Judges saved results again: `make judge RESULTS=results/load-....json`                                                           |
+| `make regression` | Restores the Dataset, runs a load test like the Baseline's, and says whether the Backend got slower, where and by how much       |
+| `make compare`    | Compares saved load test results with the Baseline again: `make compare RESULTS=results/load-....json`                           |
+| `make baseline`   | Replaces the Baseline with saved load test results: `make baseline RESULTS=results/load-....json`                                |
+| `make variation`  | Shows how much repeated load tests varied: `make variation RESULTS="results/load-1.json results/load-2.json ..."`                |
+| `make queries`    | Shows the database queries that took the most time since the last restore                                                        |
+| `make test`       | Tests the verdict logic on saved results, without Docker                                                                         |
+| `make lint`       | Checks lint rules, formatting and types                                                                                          |
+| `make format`     | Fixes lint problems and formats the code                                                                                         |
 
 `make` on its own lists the commands.
 
@@ -62,7 +66,7 @@ The pinning was reviewed after the first capacity runs, and is fixed from here o
 
 ## The Backend
 
-The Backend is [`realworld-django-ninja`](https://github.com/tenthousandrpm/realworld-django-ninja), an unmodified git submodule at a fixed commit. Its own setup runs a development server, so this repo builds its own image from [`docker/backend/`](docker/backend/): Gunicorn with 4 workers, debug mode off, and PostgreSQL. It also writes errors to the container's log, which Django doesn't do with debug mode off. The versions of the images and Python packages are fixed, so results don't change because of an update nobody chose.
+The Backend is [`realworld-django-ninja`](https://github.com/tenthousandrpm/realworld-django-ninja), an unmodified git submodule at a fixed commit. Its own setup runs a development server, so this repo builds its own image from [`docker/backend/`](docker/backend/): Gunicorn with 4 workers, debug mode off, and PostgreSQL. The 4 workers are part of the fixed setup. `GUNICORN_WORKERS` changes them only to show that [the Regression check](#the-regression-check) catches a slower Backend. It also writes errors to the container's log, which Django doesn't do with debug mode off. The versions of the images and Python packages are fixed, so results don't change because of an update nobody chose.
 
 ## The Dataset
 
@@ -136,7 +140,7 @@ Each Journey has its own VUs, ten times its Arrival Rate, so one Journey can run
 
 k6 shows the Targets as thresholds at the end of a run. The outcome itself comes from the verdict logic in [`tools/`](tools/), which reads the saved results without k6 or Docker. `make test` tests it on saved results, in CI too.
 
-Each run saves its results in `results/`: the Arrival Rate and Workload, Journeys and requests per second, the figures for each request group, the hardware, the CPU pinning, the versions of this repo, the Backend, k6, PostgreSQL and Docker, and the Dataset's identifier. They don't contain the machine's name or its user. Results are only comparable with results from the same setup and Dataset.
+Each run saves its results in `results/`: the Arrival Rate and Workload, Journeys and requests per second, the figures for each request group, the hardware, the CPU pinning, the number of Gunicorn workers, the versions of this repo, the Backend, k6, PostgreSQL and Docker, and the Dataset's identifier. They don't contain the machine's name or its user. Results are only comparable with results from the same setup and Dataset.
 
 ## The capacity test
 
@@ -188,6 +192,53 @@ The spec's suspected causes, from reading the code, came out as follows:
 | Article lists count favorites on every request, and their sort column has no index | Confirmed as [#25](https://github.com/tenthousandrpm/automation-performance-k6/issues/25) and [#26](https://github.com/tenthousandrpm/automation-performance-k6/issues/26). The missing index alone is ruled out: one doesn't change the plan |
 | Every request that uses the database opens a new connection                        | Confirmed as [#27](https://github.com/tenthousandrpm/automation-performance-k6/issues/27)                                                                                                                                                     |
 | Reading the current user adds a session row each time                              | Confirmed: 274 rows after 142 logins and 132 renewals. An effect isn't shown, at one renewal every 5 seconds                                                                                                                                  |
+
+## The Regression check
+
+`make regression` answers whether a change made the Backend slower. It runs a load test with the Baseline's Arrival Rate and length, and compares each request group's p95 and p99 with the Baseline's. The Baseline is a load test result saved in [`baseline/load.json`](baseline/load.json): 14 Journeys per second for 10 minutes, Backend `576276fe0d2a`, on the reference machine with the default CPU pinning and monitoring on.
+
+The outcome is one of these:
+
+- **No Regression**: no group's p95 or p99 rose more than 20% above the Baseline's. `make regression` succeeds.
+- **Regression**: names each group and percentile that rose more than 20%, and by how much. `make regression` fails.
+- **Not compared**: the runs differ in more than the Backend, or one of them is invalid because k6 couldn't keep up. It fails too, and names each difference.
+
+A different Backend version is what the check compares, so it is always allowed. A different Dataset, Arrival Rate, length or Workload never is. A different setup is refused too: the hardware, the CPU pinning, whether monitoring ran, the number of Gunicorn workers, and the versions of k6, PostgreSQL and Docker. `make regression` checks this before it starts, so it doesn't run for 10 minutes to be refused. To compare a deliberate change of setup anyway, add `ACCEPT_DIFFERENT_SETUP=1`: the report still lists what differs. The load test's own Journeys aren't compared, so a changed Journey needs a new Baseline.
+
+`make compare RESULTS=...` compares saved results again, and `make baseline RESULTS=...` makes saved load test results the new Baseline, which is then committed. It refuses an invalid run. The Baseline is replaced on purpose, for example when the Backend got faster and that should be kept, never to make a failing check pass.
+
+### Normal variation
+
+Before choosing how much slower counts as a Regression, the load test ran 5 times in a row on the unchanged Backend, with the same setup as the Baseline. Each met every Target, with no failed requests and no dropped Journeys:
+
+| Run          | article-list p95, p99 | simple-read p95, p99 | write p95, p99   |
+| ------------ | --------------------- | -------------------- | ---------------- |
+| 1            | 75.4 ms, 80.0 ms      | 22.0 ms, 41.9 ms     | 20.2 ms, 22.4 ms |
+| 2            | 73.3 ms, 77.4 ms      | 21.7 ms, 40.6 ms     | 20.0 ms, 22.6 ms |
+| 3            | 73.0 ms, 77.1 ms      | 20.8 ms, 39.8 ms     | 19.8 ms, 22.0 ms |
+| 4 (Baseline) | 73.4 ms, 77.7 ms      | 20.6 ms, 39.9 ms     | 19.8 ms, 22.0 ms |
+| 5            | 71.9 ms, 75.5 ms      | 20.3 ms, 40.1 ms     | 19.1 ms, 21.4 ms |
+
+From the fastest run to the slowest, a percentile rose by at most 8.5% (simple-read p95), and by 4.8% to 5.9% for the others. `make variation` works this out from saved results. The Baseline may be any of these runs and a later run any other, so the allowed increase must be above the largest difference between two of them.
+
+**The allowed increase is 20%**, more than twice that. Five runs show only part of the variation: the capacity runs, on another day and at twice the load, differed by up to 11%. A Backend a fifth slower is still caught, which on article lists is about 15 ms. Each of the 5 runs passes the check against each other, and [`tools/regression.test.ts`](tools/regression.test.ts) tests that on the saved runs, together with the two checks below. Why one run against one Baseline, with a fixed share, is in [ADR 0004](docs/adr/0004-compare-one-run-with-the-baseline-by-a-fixed-share.md). The 20% only holds for this Arrival Rate and setup.
+
+### Proof that it catches a Regression
+
+On the unchanged Backend, `make regression` passes: every percentile was within 3% of the Baseline's.
+
+With half the Gunicorn workers, `make regression GUNICORN_WORKERS=2 ACCEPT_DIFFERENT_SETUP=1` fails, and names writes:
+
+| Request group | Percentile | Baseline | 2 workers | Change  |
+| ------------- | ---------- | -------- | --------- | ------- |
+| article-list  | p95        | 73.4 ms  | 65.5 ms   | -10.8%  |
+| article-list  | p99        | 77.7 ms  | 70.4 ms   | -9.5%   |
+| simple-read   | p95        | 20.6 ms  | 22.9 ms   | +11.3%  |
+| simple-read   | p99        | 39.9 ms  | 38.8 ms   | -2.8%   |
+| write         | p95        | 19.8 ms  | 59.8 ms   | +202.5% |
+| write         | p99        | 22.0 ms  | 66.1 ms   | +200.5% |
+
+That run met every Target on its own, so only the comparison with the Baseline shows that the Backend got slower. Why writes in particular slowed, while article lists got a little faster, wasn't investigated. `make up` without `GUNICORN_WORKERS` goes back to 4 workers.
 
 ## Monitoring
 
