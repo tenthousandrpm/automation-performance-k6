@@ -6,7 +6,7 @@ import { writer } from "../journeys/writer.ts";
 import { targetThresholds, workloadGroups } from "../targets.ts";
 import { journeyThresholds, workloadScenarios } from "../workload.ts";
 
-// Journeys per second. Normal Load isn't known until Capacity has been measured, so it is a setting.
+// Journeys per second. `make load` sets it to Normal Load unless told otherwise.
 const arrivalRate = Number(__ENV["RATE"]);
 if (!(arrivalRate > 0)) {
   throw new Error(
