@@ -3,8 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import type { Setup } from "./results.ts";
 
-type Container = keyof Setup["cpuPinning"];
-const containers: readonly Container[] = ["backend", "db", "k6"];
+type Container = "backend" | "db" | "k6";
 /** The monitoring containers, which share their CPUs with each other and with the system. */
 const monitoringServices = ["prometheus", "grafana", "cadvisor"] as const;
 type Owner = Container | "monitoring";
@@ -23,7 +22,9 @@ export function collectSetup(dataset: string, monitoring: boolean): Setup {
       memoryGiB: Math.round((os.totalmem() / 2 ** 30) * 10) / 10,
       kernel: os.release(),
     },
-    cpuPinning: cpuPinning(config),
+    cpuPinning: monitoring
+      ? { ...cpuPinning(config), monitoring: monitoringCpus(config) }
+      : cpuPinning(config),
     monitoring,
     versions: {
       repository: run("git", ["describe", "--always", "--dirty", "--abbrev=12"]),
@@ -39,17 +40,18 @@ export function collectSetup(dataset: string, monitoring: boolean): Setup {
 /**
  * Why the configured CPU pinning can't be used, if it can't: a CPU that doesn't exist, a core
  * whose hardware threads are split between containers or only partly given to one, or a CPU given
- * to two containers. A container without CPUs isn't pinned, which is always allowed.
+ * to two containers. A container without CPUs isn't pinned, which is always allowed. Monitoring is
+ * only checked `withMonitoring`, so that a machine that never starts it needn't configure it.
  */
-export function cpuPinningProblems(): string[] {
+export function cpuPinningProblems(withMonitoring: boolean): string[] {
   const config = composeConfig();
   const pinning: Record<Owner, string | null> = {
     ...cpuPinning(config),
-    monitoring: monitoringCpus(config),
+    monitoring: withMonitoring ? monitoringCpus(config) : null,
   };
   const owners = new Map<number, Owner>();
   const problems: string[] = [];
-  for (const container of [...containers, "monitoring"] as const) {
+  for (const container of Object.keys(pinning) as Owner[]) {
     const cpus = parseCpuList(pinning[container] ?? "");
     for (const cpu of cpus) {
       const owner = owners.get(cpu);
@@ -103,7 +105,7 @@ function monitoringCpus(config: ComposeConfig): string | null {
   return cpus.size === 0 ? null : [...cpus].join(",");
 }
 
-function cpuPinning(config: ComposeConfig): Setup["cpuPinning"] {
+function cpuPinning(config: ComposeConfig): Record<Container, string | null> {
   const pinned = (container: Container) => {
     const cpuset = config.services[container]?.cpuset ?? "";
     return cpuset === "" ? null : cpuset;

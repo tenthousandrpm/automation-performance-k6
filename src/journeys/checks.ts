@@ -4,10 +4,10 @@ import { type ApiResponse, requestGroupOf } from "../clients/http.ts";
 import { failureMetric } from "../targets.ts";
 
 const failures = new Rate(failureMetric);
-// The same failures as a count, for monitoring. Prometheus gets a Rate only as a share since the
-// start of the run, which hides a burst of failures late in a long run. A count shows it. Passed
-// responses add 0, so that every request group has a count to divide by its requests.
-const failureCount = new Counter("failed_responses");
+// The same responses as a count, tagged with whether they failed, for monitoring. Prometheus gets
+// a Rate only as a share since the start of the run, which hides a burst of failures late in a
+// long run. Counts show it. The dashboard in docker/monitoring/ reads this metric by its name.
+const checkedResponses = new Counter("checked_responses");
 
 export type Body = Record<string, unknown>;
 
@@ -33,7 +33,7 @@ export function checkResponse(
   });
   const tags = { request_group: requestGroupOf(response) };
   failures.add(!passed, tags);
-  failureCount.add(passed ? 0 : 1, tags);
+  checkedResponses.add(1, { ...tags, failed: String(!passed) });
   return passed ? body : undefined;
 }
 

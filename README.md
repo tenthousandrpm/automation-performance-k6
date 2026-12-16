@@ -55,7 +55,7 @@ k6 and the Backend share one machine ([ADR 0002](docs/adr/0002-run-load-and-back
 | k6                        | 4, 5    | `4,5,12,13`     |
 | Monitoring and the system | 0, 6, 7 | `0,6,7,8,14,15` |
 
-The system itself isn't pinned, so it may also use the other cores. Machines with fewer cores, or that number their hardware threads differently, set `BACKEND_CPUSET`, `DB_CPUSET`, `K6_CPUSET` and `MONITORING_CPUSET` in `.env` (see `lscpu --extended`). An empty value leaves a container unpinned, as CI does. `make up` and `make monitor` refuse a pinning that gives a CPU to two containers, or splits a core's hardware threads between them. Results measured with another pinning aren't comparable.
+The system itself isn't pinned, so it may also use the other cores. Machines with fewer cores, or that number their hardware threads differently, set `BACKEND_CPUSET`, `DB_CPUSET`, `K6_CPUSET` and `MONITORING_CPUSET` in `.env` (see `lscpu --extended`). An empty value leaves a container unpinned, as CI does. `make up` refuses a pinning that gives a CPU to two containers, or splits a core's hardware threads between them. `make monitor`, and `make up` while monitoring runs, also check monitoring's, so `MONITORING_CPUSET` only matters if you use it. Results measured with another pinning aren't comparable.
 
 ## The Backend
 

@@ -28,8 +28,11 @@ export interface Setup {
     memoryGiB: number;
     kernel: string;
   };
-  /** The CPUs each container may use, or `null` if it isn't pinned. */
-  cpuPinning: Record<"backend" | "db" | "k6", string | null>;
+  /**
+   * The CPUs each container may use, or `null` if it isn't pinned. `monitoring` is there only when
+   * monitoring ran, and holds the CPUs its containers share.
+   */
+  cpuPinning: Record<"backend" | "db" | "k6", string | null> & { monitoring?: string | null };
   /**
    * Whether monitoring ran. It shares no CPUs with the containers above, but k6 sends it its
    * metrics, which is extra work for k6. Missing in results saved before it was recorded.
