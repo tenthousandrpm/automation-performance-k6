@@ -2,7 +2,8 @@
  * The Workload: each Journey's share of the Arrival Rate. It is an assumption, because there is no
  * real traffic to copy. The keys are the names of the Journey functions a test exports.
  *
- * It only imports k6's types, which disappear when it runs, so that saved results can record it.
+ * It only imports k6's types, which disappear when it runs, so that saved results can record it
+ * and the verdict can tell what each Journey was given.
  */
 
 import type { Scenario } from "k6/options";

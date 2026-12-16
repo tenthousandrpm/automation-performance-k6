@@ -119,6 +119,21 @@ describe("judging a load test", () => {
     ]);
   });
 
+  it("is invalid when one Journey's slowest Journeys took long, but fewer VUs were busy in all than that Journey has", () => {
+    // A few slow anonymous readers, but at most 40 VUs busy at once: its 70 can't all have been.
+    const results = withDroppedJourneys(
+      withGroup("simple-read", { p95: 2700 }),
+      "anonymousReader",
+      { droppedJourneys: 12, p99Seconds: 11 },
+      40,
+    );
+    const verdict = judge(results);
+    assert.equal(verdict.outcome, "invalid");
+    assert.deepEqual(verdict.problems, [
+      "k6 couldn't keep up with the Arrival Rate: 12 anonymousReader Journeys didn't start on time, although at most 40 VUs were busy in all, fewer than the 70 of the Journeys that couldn't start",
+    ]);
+  });
+
   it("is invalid when one Journey's starts were dropped although its Journeys were too fast to keep its VUs busy", () => {
     // The writer starts 1 Journey/s with 10 VUs. Its slowest Journeys took 3 s, so 3 VUs at most
     // were busy: k6 itself fell behind.

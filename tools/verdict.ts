@@ -49,30 +49,25 @@ export function judge({ measured }: { measured: Measured }): Verdict {
   );
 }
 
+const couldNotKeepUp = "k6 couldn't keep up with the Arrival Rate";
+
 /** The verdict when Journeys were dropped, given the Targets that were missed. */
 function judgeDroppedJourneys(measured: Measured, missed: string[]): Verdict | undefined {
-  const { droppedJourneys: count, virtualUsers, mostBusyVirtualUsers, journeyResults } = measured;
-  if (count === 0) {
+  const { droppedJourneys, virtualUsers, mostBusyVirtualUsers, journeyResults } = measured;
+  if (droppedJourneys === 0) {
     return undefined;
   }
   if (journeyResults !== undefined) {
-    return judgeDroppedPerJourney(journeyResults, count, missed);
+    return judgeDroppedPerJourney(measured, journeyResults, missed);
   }
-  const journeys = `${String(count)} Journeys didn't start on time`;
-  const keptUp = "k6 couldn't keep up with the Arrival Rate";
+  const journeys = `${String(droppedJourneys)} Journeys didn't start on time`;
   if (mostBusyVirtualUsers < virtualUsers) {
-    return {
-      outcome: "invalid",
-      problems: [
-        `${keptUp}: ${journeys}, although only ${String(mostBusyVirtualUsers)} of its ${String(virtualUsers)} VUs were busy`,
-      ],
-    };
+    return invalid(
+      `${journeys}, although only ${String(mostBusyVirtualUsers)} of its ${String(virtualUsers)} VUs were busy`,
+    );
   }
   if (missed.length === 0) {
-    return {
-      outcome: "invalid",
-      problems: [`${keptUp}: ${journeys}, although every Target was met`],
-    };
+    return invalid(`${journeys}, although every Target was met`);
   }
   return {
     outcome: "missed",
@@ -84,49 +79,62 @@ function judgeDroppedJourneys(measured: Measured, missed: string[]): Verdict | u
 }
 
 /**
- * The verdict when Journeys were dropped, judging each Journey's VUs on their own. VUs that are
- * all busy can't be counted for one Journey, so they are worked out from how long its Journeys
- * took: at its Arrival Rate, Journeys as slow as its slowest 1% keep that many VUs busy at once.
+ * The verdict when Journeys were dropped, judging each Journey's VUs on their own. k6 doesn't count
+ * one Journey's busy VUs, so they are worked out from how long its Journeys took: at its Arrival
+ * Rate, Journeys as slow as its slowest 1% would keep that many VUs busy at once. This overstates
+ * them while the Backend is still fast, so the VUs busy in all must also be at least as many as the
+ * Journeys that couldn't start have.
  */
 function judgeDroppedPerJourney(
+  { droppedJourneys, mostBusyVirtualUsers }: Measured,
   journeyResults: Record<JourneyName, JourneyResult>,
-  count: number,
   missed: string[],
 ): Verdict {
   const dropped = (Object.entries(journeyResults) as [JourneyName, JourneyResult][]).filter(
     ([, result]) => result.droppedJourneys > 0,
   );
-  const keptUp = "k6 couldn't keep up with the Arrival Rate";
-  const fast = dropped.filter(
-    ([, { arrivalRate, virtualUsers, p99Seconds }]) => arrivalRate * p99Seconds < virtualUsers,
+  const tooFastToFillTheirVUs = dropped.filter(
+    ([, result]) => slowestJourneysBusyVUs(result) < result.virtualUsers,
   );
-  if (fast.length > 0) {
-    return {
-      outcome: "invalid",
-      problems: fast.map(
-        ([journey, { droppedJourneys, arrivalRate, virtualUsers, p99Seconds }]) =>
-          `${keptUp}: ${String(droppedJourneys)} ${journey} Journeys didn't start on time, although their slowest took ${String(p99Seconds)} s, short enough for ${String(Math.ceil(arrivalRate * p99Seconds))} of its ${String(virtualUsers)} VUs`,
+  if (tooFastToFillTheirVUs.length > 0) {
+    return invalid(
+      ...tooFastToFillTheirVUs.map(
+        ([journey, result]) =>
+          `${String(result.droppedJourneys)} ${journey} Journeys didn't start on time, although their slowest took ${String(result.p99Seconds)} s, short enough for ${String(Math.ceil(slowestJourneysBusyVUs(result)))} of its ${String(result.virtualUsers)} VUs`,
       ),
-    };
+    );
+  }
+  const droppedVUs = dropped.reduce((sum, [, result]) => sum + result.virtualUsers, 0);
+  if (mostBusyVirtualUsers < droppedVUs) {
+    return invalid(
+      `${dropped.map(([journey, result]) => `${String(result.droppedJourneys)} ${journey}`).join(" and ")} Journeys didn't start on time, although at most ${String(mostBusyVirtualUsers)} VUs were busy in all, fewer than the ${String(droppedVUs)} of the Journeys that couldn't start`,
+    );
   }
   if (missed.length === 0) {
-    return {
-      outcome: "invalid",
-      problems: [
-        `${keptUp}: ${String(count)} Journeys didn't start on time, although every Target was met`,
-      ],
-    };
+    return invalid(
+      `${String(droppedJourneys)} Journeys didn't start on time, although every Target was met`,
+    );
   }
   return {
     outcome: "missed",
     problems: [
       ...missed,
       ...dropped.map(
-        ([journey, { droppedJourneys, virtualUsers }]) =>
-          `${String(droppedJourneys)} ${journey} Journeys didn't start on time, because the Backend was slow enough to keep all ${String(virtualUsers)} of its VUs busy`,
+        ([journey, { droppedJourneys: count, virtualUsers }]) =>
+          `${String(count)} ${journey} Journeys didn't start on time, because the Backend was slow enough to keep all ${String(virtualUsers)} of its VUs busy`,
       ),
     ],
   };
+}
+
+/** How many VUs a Journey would keep busy at once if all its Journeys were as slow as its slowest 1%. */
+function slowestJourneysBusyVUs({ arrivalRate, p99Seconds }: JourneyResult): number {
+  return arrivalRate * p99Seconds;
+}
+
+/** An invalid run, because k6 couldn't keep up for each of `reasons`. */
+function invalid(...reasons: string[]): Verdict {
+  return { outcome: "invalid", problems: reasons.map((reason) => `${couldNotKeepUp}: ${reason}`) };
 }
 
 function missedTargets(group: JudgedGroup, measured: GroupResult): string[] {

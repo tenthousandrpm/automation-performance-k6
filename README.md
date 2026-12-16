@@ -58,7 +58,7 @@ k6 and the Backend share one machine ([ADR 0002](docs/adr/0002-run-load-and-back
 
 The system itself isn't pinned, so it may also use the other cores. Machines with fewer cores, or that number their hardware threads differently, set `BACKEND_CPUSET`, `DB_CPUSET`, `K6_CPUSET` and `MONITORING_CPUSET` in `.env` (see `lscpu --extended`). An empty value leaves a container unpinned, as CI does. `make up` refuses a pinning that gives a CPU to two containers, or splits a core's hardware threads between them. `make monitor`, and `make up` while monitoring runs, also check monitoring's, so `MONITORING_CPUSET` only matters if you use it. Results measured with another pinning aren't comparable.
 
-The pinning was reviewed after the first capacity runs, and is fixed from here on. PostgreSQL's core runs out first, at about 28 Journeys per second, while the Backend uses about a quarter of its CPUs and k6 under 2% of its own. Moving a core from k6 to PostgreSQL would raise Capacity, but not change what limits it, and would leave k6 less room for the spike test.
+The pinning was reviewed after the first capacity runs, and is fixed from here on. PostgreSQL's core runs out first, at about 28 Journeys per second, while the Backend uses about a quarter of its CPUs and k6 under 2% of its own. Moving a core from k6 to PostgreSQL would probably raise Capacity, though that wasn't measured, but not change what limits it, and would leave k6 less room for the spike test.
 
 ## The Backend
 
@@ -81,7 +81,7 @@ Users are called `user-1` to `user-1000`. They log in as `user-1@example.com` an
 | API clients | `src/clients/`          | Know the endpoints and label each request with its group. They never judge it              |
 | Journeys    | `src/journeys/`         | Combine client calls, and check each response's status and main content                    |
 | Dataset     | `dataset/`, `src/data/` | Generates and restores the Dataset, and tells the Journeys which users and articles it has |
-| Workload    | `src/workload.ts`       | Each Journey's share of the Arrival Rate                                                   |
+| Workload    | `src/workload.ts`       | Each Journey's share of the Arrival Rate, and the k6 scenarios and VUs that start it       |
 | Targets     | `src/targets.ts`        | The Targets per request group, for k6's thresholds and the verdict                         |
 | Test types  | `src/tests/`            | Combine Journeys with a load shape, and decide when a run fails                            |
 | Verdict     | `tools/`                | Saves a run's results and decides its outcome, in Node without k6 or Docker                |
@@ -132,7 +132,7 @@ A run has one of three outcomes:
 - **Targets missed**: `make load` fails and names each request group that missed a Target, and by how much. If the Backend was so slow that all of a Journey's VUs were busy and its Journeys couldn't start on time, that is a missed Target too.
 - **Run invalid**: k6 couldn't start every Journey on time although that Journey had VUs free, or every Target was met anyway. Then k6 itself couldn't keep up, the Backend didn't get the intended load, and slow responses might be k6's fault. It also fails `make load`. A judged request group without requests makes a run invalid too.
 
-Each Journey has its own VUs, ten times its Arrival Rate, so one Journey can run out of them while the others have VUs free. k6 can't say how many of one Journey's VUs were busy, so the verdict works it out from how long that Journey's slowest 1% took: at 7 Journeys per second, Journeys of 11 seconds keep 77 VUs busy, more than its 70.
+Each Journey has its own VUs, ten times its Arrival Rate, so one Journey can run out of them while the others have VUs free. k6 can't say how many of one Journey's VUs were busy, so the verdict works it out. The Backend kept them all busy if that Journey's slowest 1% took longer than its VUs allow, 10 seconds, and at least as many VUs were busy in all as the Journeys that couldn't start have. Otherwise k6 couldn't keep up.
 
 k6 shows the Targets as thresholds at the end of a run. The outcome itself comes from the verdict logic in [`tools/`](tools/), which reads the saved results without k6 or Docker. `make test` tests it on saved results, in CI too.
 
