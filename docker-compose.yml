@@ -1,10 +1,20 @@
 # Each container is pinned to its own CPU cores, with both hardware threads of a core in the same
 # container. The defaults suit the 8-core reference machine, where CPUs n and n+8 share a core.
 # `make up` checks the pinning against this machine's cores. An empty value means not pinned.
+x-monitoring-cpuset: &monitoring-cpuset "${MONITORING_CPUSET-0,6,7,8,14,15}"
+
 services:
   db:
     image: postgres:18.7
     cpuset: "${DB_CPUSET-3,11}"
+    # Collects statistics on every query, so that slow requests can be linked to their queries. On
+    # in every run, monitored or not, so that its small cost is the same in all of them.
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: realworld
@@ -56,8 +66,95 @@ services:
       # Inside the Docker network, so it doesn't depend on BACKEND_PORT.
       BACKEND_BASE_URL: http://backend:8000/api
       K6_NO_USAGE_REPORT: "true"
+      # k6's default tags without `url`, which names every article and would give Prometheus a
+      # time series for each one. `name` labels each request with its endpoint instead. The same
+      # with monitoring on or off, so that k6 does the same work either way.
+      K6_SYSTEM_TAGS: status,method,name,group,check,error,error_code,scenario,expected_response
+      # Only used when the test commands add `--out experimental-prometheus-rw`, which they do
+      # while monitoring runs. k6 2.x calls this output deprecated in favour of OpenTelemetry, and
+      # plans to remove it in k6 3.
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+      # Response times as histograms, so that Grafana can show percentiles over a moving window
+      # rather than since the start of the run.
+      K6_PROMETHEUS_RW_TREND_AS_NATIVE_HISTOGRAM: "true"
     volumes:
       - ./src:/src:ro
 
+  # Monitoring, started only by `make monitor`. It runs on the CPUs that k6 and the Backend don't
+  # use, which it shares with the system. Its ports are only published on this machine.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    cpuset: *monitoring-cpuset
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # k6 pushes its metrics, because a test run is too short-lived to be scraped.
+      - --web.enable-remote-write-receiver
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9092}:9090"
+    volumes:
+      - ./docker/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      - cadvisor
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      start_period: 30s
+      start_interval: 1s
+      interval: 30s
+      timeout: 5s
+
+  # CPU and memory per container.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1
+    cpuset: *monitoring-cpuset
+    profiles: [monitoring]
+    command:
+      - --docker_only
+      - --enable_metrics=cpu,memory
+      - --housekeeping_interval=5s
+      # Labels each container's metrics with its Compose service, and with nothing else.
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    cpuset: *monitoring-cpuset
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3002}:3000"
+    environment:
+      # Anyone on this machine may look without logging in. Changing the dashboard needs the
+      # admin login, admin/admin by default.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/backend.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./docker/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      start_period: 60s
+      start_interval: 1s
+      interval: 30s
+      timeout: 5s
+
 volumes:
   db-data:
+  prometheus-data:

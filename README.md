@@ -4,7 +4,7 @@
 
 Performance tests in TypeScript and [k6](https://k6.io/) for a [RealWorld](https://github.com/realworld-apps/realworld) Backend. The goal is to find how much load the Backend can take on a fixed setup, what limits it, and whether a change made it slower.
 
-This is work in progress. So far there are a smoke test and a load test, and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
+This is work in progress. So far there are a smoke test, a load test and monitoring, and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
 
 ## Getting started
 
@@ -26,12 +26,14 @@ Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled
 | --------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `make setup`    | Fetches the Backend and installs the development dependencies                                                           |
 | `make up`       | Starts the Backend and waits until it is ready                                                                          |
-| `make down`     | Stops the Backend and keeps its data                                                                                    |
+| `make down`     | Stops the Backend and monitoring, and keeps their data                                                                  |
+| `make monitor`  | Starts Prometheus and Grafana, and sends them the metrics of the tests that follow                                      |
 | `make restore`  | Puts the Backend's database back to the Dataset                                                                         |
 | `make snapshot` | Generates the Dataset again and saves it                                                                                |
 | `make smoke`    | Restores the Dataset, then checks that the tests and the Backend work, in about a minute. `DURATION=6m` makes it longer |
 | `make load`     | Restores the Dataset, runs the Workload at `RATE` Journeys per second (10) for `DURATION` (10m), and judges the run     |
 | `make judge`    | Judges saved results again: `make judge RESULTS=results/load-....json`                                                  |
+| `make queries`  | Shows the database queries that took the most time since the last restore                                               |
 | `make test`     | Tests the verdict logic on saved results, without Docker                                                                |
 | `make lint`     | Checks lint rules, formatting and types                                                                                 |
 | `make format`   | Fixes lint problems and formats the code                                                                                |
@@ -40,20 +42,20 @@ Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled
 
 ## Configuration
 
-The Backend is published on port 8002 of your machine, and only there. To use another port, copy `.env.example` to `.env` and change `BACKEND_PORT`, or set it as an environment variable. The tests reach the Backend through Docker's network, so they work with any port.
+The Backend is published on port 8002 of your machine, Grafana on 3002 and Prometheus on 9092, and only there: other machines can't reach them. To use other ports, copy `.env.example` to `.env` and change `BACKEND_PORT`, `GRAFANA_PORT` or `PROMETHEUS_PORT`, or set them as environment variables. The tests reach the Backend through Docker's network, so they work with any port.
 
 ### CPU pinning
 
 k6 and the Backend share one machine ([ADR 0002](docs/adr/0002-run-load-and-backend-on-one-machine.md)), so each container is pinned to its own CPU cores. On the 8-core reference machine, where CPUs `n` and `n+8` are the two hardware threads of one core:
 
-| Container                 | Cores   | CPUs        |
-| ------------------------- | ------- | ----------- |
-| Backend (Gunicorn)        | 1, 2    | `1,2,9,10`  |
-| PostgreSQL                | 3       | `3,11`      |
-| k6                        | 4, 5    | `4,5,12,13` |
-| Monitoring and the system | 0, 6, 7 | not pinned  |
+| Container                 | Cores   | CPUs            |
+| ------------------------- | ------- | --------------- |
+| Backend (Gunicorn)        | 1, 2    | `1,2,9,10`      |
+| PostgreSQL                | 3       | `3,11`          |
+| k6                        | 4, 5    | `4,5,12,13`     |
+| Monitoring and the system | 0, 6, 7 | `0,6,7,8,14,15` |
 
-Machines with fewer cores, or that number their hardware threads differently, set `BACKEND_CPUSET`, `DB_CPUSET` and `K6_CPUSET` in `.env` (see `lscpu --extended`). An empty value leaves a container unpinned, as CI does. `make up` refuses a pinning that gives a CPU to two containers, or splits a core's hardware threads between them. Results measured with another pinning aren't comparable.
+The system itself isn't pinned, so it may also use the other cores. Machines with fewer cores, or that number their hardware threads differently, set `BACKEND_CPUSET`, `DB_CPUSET`, `K6_CPUSET` and `MONITORING_CPUSET` in `.env` (see `lscpu --extended`). An empty value leaves a container unpinned, as CI does. `make up` and `make monitor` refuse a pinning that gives a CPU to two containers, or splits a core's hardware threads between them. Results measured with another pinning aren't comparable.
 
 ## The Backend
 
@@ -130,6 +132,23 @@ A run has one of three outcomes:
 k6 shows the Targets as thresholds at the end of a run. The outcome itself comes from the verdict logic in [`tools/`](tools/), which reads the saved results without k6 or Docker. `make test` tests it on saved results, in CI too.
 
 Each run saves its results in `results/`: the Arrival Rate and Workload, Journeys and requests per second, the figures for each request group, the hardware, the CPU pinning, the versions of this repo, the Backend, k6, PostgreSQL and Docker, and the Dataset's identifier. They don't contain the machine's name or its user. Results are only comparable with results from the same setup and Dataset.
+
+## Monitoring
+
+`make monitor` starts Prometheus, Grafana and cAdvisor at fixed versions. Open Grafana at <http://localhost:3002>: the dashboard "Backend during a run" opens without logging in, and shows while a test runs:
+
+- the p95 and p99 response times of each request group, over the last few seconds rather than since the start
+- requests per second and the share of failed responses in each request group, also over the last few seconds
+- Journeys started and dropped per second, and how many k6 VUs are busy
+- the CPU and memory each container uses, from cAdvisor
+
+Changing the dashboard needs Grafana's admin login, `admin`/`admin` by default. Saved changes don't survive a restart: the dashboard comes from [`docker/monitoring/`](docker/monitoring/).
+
+While Prometheus runs, `make smoke` and `make load` tell k6 to send it their metrics. Without it, they run as before. Results record whether monitoring ran, because sending metrics is extra work for k6. Monitoring runs on the cores the system uses, not those of k6, the Backend or PostgreSQL. `make down` stops it, and Prometheus keeps its data for the next start.
+
+PostgreSQL always collects statistics on its queries with `pg_stat_statements`, monitored or not. `make restore` resets them, so they cover only the run that follows, including the logins before the load. `make load` saves the 25 queries that took the most time next to its results, as `results/load-...-queries.csv`. `make queries` shows them at any time. Statistics are per query shape, with values replaced by `$1`, `$2` and so on, so a query that runs for every article on a list counts as one.
+
+## Checks
 
 Every pull request and every push to `main` runs `make lint`, `make test` and `make smoke` in [GitHub Actions](.github/workflows/checks.yml). CI never judges speed, because shared runners vary too much.
 

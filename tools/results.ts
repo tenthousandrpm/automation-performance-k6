@@ -30,6 +30,11 @@ export interface Setup {
   };
   /** The CPUs each container may use, or `null` if it isn't pinned. */
   cpuPinning: Record<"backend" | "db" | "k6", string | null>;
+  /**
+   * Whether monitoring ran. It shares no CPUs with the containers above, but k6 sends it its
+   * metrics, which is extra work for k6. Missing in results saved before it was recorded.
+   */
+  monitoring?: boolean;
   versions: Record<string, string>;
   /** The identifier of the Dataset the run started from. */
   dataset: string;

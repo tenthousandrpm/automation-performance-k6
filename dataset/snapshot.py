@@ -98,7 +98,22 @@ def restore(server) -> None:
     execute(server, "CREATE DATABASE {} TEMPLATE {} STRATEGY file_copy", NEW_LIVE, SNAPSHOT)
     drop(server, LIVE)
     execute(server, "ALTER DATABASE {} RENAME TO {}", NEW_LIVE, LIVE)
+    reset_query_statistics(server)
     print(f"Restored Dataset {saved['dataset']} in {time.monotonic() - started:.1f} s")
+
+
+def reset_query_statistics(server) -> None:
+    """Starts PostgreSQL's query statistics afresh, so that they only show the run that follows.
+
+    The extension lives in the server's own database rather than the Backend's, so that the
+    snapshot stays as the Backend's migrations made it. Its statistics cover every database.
+    """
+    try:
+        with server.cursor() as cursor:
+            cursor.execute("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+            cursor.execute("SELECT pg_stat_statements_reset()")
+    except psycopg2.errors.ObjectNotInPrerequisiteState:
+        sys.exit("PostgreSQL doesn't collect query statistics yet. Run make up to restart it.")
 
 
 def identify(server) -> None:

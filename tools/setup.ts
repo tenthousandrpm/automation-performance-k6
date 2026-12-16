@@ -5,12 +5,15 @@ import type { Setup } from "./results.ts";
 
 type Container = keyof Setup["cpuPinning"];
 const containers: readonly Container[] = ["backend", "db", "k6"];
+/** The monitoring containers, which share their CPUs with each other and with the system. */
+const monitoringServices = ["prometheus", "grafana", "cadvisor"] as const;
+type Owner = Container | "monitoring";
 
 /**
  * Everything about the machine and the versions that a run's results depend on. Nothing in it
  * names the machine or its user.
  */
-export function collectSetup(dataset: string): Setup {
+export function collectSetup(dataset: string, monitoring: boolean): Setup {
   const config = composeConfig();
   return {
     hardware: {
@@ -21,6 +24,7 @@ export function collectSetup(dataset: string): Setup {
       kernel: os.release(),
     },
     cpuPinning: cpuPinning(config),
+    monitoring,
     versions: {
       repository: run("git", ["describe", "--always", "--dirty", "--abbrev=12"]),
       backend: run("git", ["-C", "backend", "rev-parse", "--short=12", "HEAD"]),
@@ -38,10 +42,14 @@ export function collectSetup(dataset: string): Setup {
  * to two containers. A container without CPUs isn't pinned, which is always allowed.
  */
 export function cpuPinningProblems(): string[] {
-  const pinning = cpuPinning(composeConfig());
-  const owners = new Map<number, Container>();
+  const config = composeConfig();
+  const pinning: Record<Owner, string | null> = {
+    ...cpuPinning(config),
+    monitoring: monitoringCpus(config),
+  };
+  const owners = new Map<number, Owner>();
   const problems: string[] = [];
-  for (const container of containers) {
+  for (const container of [...containers, "monitoring"] as const) {
     const cpus = parseCpuList(pinning[container] ?? "");
     for (const cpu of cpus) {
       const owner = owners.get(cpu);
@@ -66,14 +74,33 @@ export function cpuPinningProblems(): string[] {
 }
 
 interface ComposeConfig {
-  services: Partial<Record<Container, { image?: string; cpuset?: string }>>;
+  services: Partial<
+    Record<Container | (typeof monitoringServices)[number], { image?: string; cpuset?: string }>
+  >;
 }
 
 /** The Compose setup as Docker Compose resolves it, with `.env` and environment variables. */
 function composeConfig(): ComposeConfig {
   return JSON.parse(
-    run("docker", ["compose", "--profile", "k6", "config", "--format", "json"]),
+    run("docker", [
+      "compose",
+      "--profile",
+      "k6",
+      "--profile",
+      "monitoring",
+      "config",
+      "--format",
+      "json",
+    ]),
   ) as ComposeConfig;
+}
+
+/** The CPUs of the monitoring containers, or `null` if they aren't pinned. */
+function monitoringCpus(config: ComposeConfig): string | null {
+  const cpus = new Set(
+    monitoringServices.flatMap((service) => parseCpuList(config.services[service]?.cpuset ?? "")),
+  );
+  return cpus.size === 0 ? null : [...cpus].join(",");
 }
 
 function cpuPinning(config: ComposeConfig): Setup["cpuPinning"] {
