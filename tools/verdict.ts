@@ -4,7 +4,7 @@ import {
   maxFailureRate,
   workloadGroups,
 } from "../src/targets.ts";
-import type { GroupResult, Measured, SavedResults } from "./results.ts";
+import type { GroupResult, Measured } from "./results.ts";
 
 /**
  * - `met`: every judged request group met its Targets
@@ -21,14 +21,14 @@ export interface Verdict {
 }
 
 /**
- * Decides a run's outcome from its saved results.
+ * Decides the outcome of a run, or of one step of a capacity test, from what it measured.
  *
  * Journeys that didn't start on time have two possible causes. If every VU was busy and a Target
  * was missed, the Backend was too slow to finish Journeys, which is a missed Target. Otherwise k6
  * itself couldn't keep up with the Arrival Rate, and slow responses might be its fault, so the run
  * is invalid.
  */
-export function judge({ measured }: SavedResults): Verdict {
+export function judge({ measured }: { measured: Measured }): Verdict {
   const unmeasured = workloadGroups
     .filter((group) => (measured.groups[group]?.requests ?? 0) === 0)
     .map((group) => `${group}: no requests were measured`);

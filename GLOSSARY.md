@@ -28,6 +28,10 @@ _Avoid_: Traffic, load profile
 How many **Journeys** start per second, however quickly the **Backend** answers.
 _Avoid_: Virtual users, concurrency, throughput
 
+**Step**:
+One **Arrival Rate** in a capacity test, held for 2 minutes and judged against the **Targets** on its own requests. **Capacity** is the last step that met every **Target**.
+_Avoid_: Stage, level
+
 **Dataset**:
 The fixed set of users, articles and activity that the **Backend** holds at the start of every measured run.
 _Avoid_: Test data, fixtures

@@ -1,0 +1,87 @@
+{
+  "test": "capacity",
+  "finishedAt": "2026-12-16T11:00:00.000Z",
+  "workload": { "anonymousReader": 0.7, "loggedInReader": 0.2, "writer": 0.1 },
+  "setup": {
+    "hardware": {
+      "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+      "cores": 8,
+      "threads": 16,
+      "memoryGiB": 30.5,
+      "kernel": "7.0.0-48-generic"
+    },
+    "cpuPinning": { "backend": "1-2,9-10", "db": "3,11", "k6": "4-5,12-13" },
+    "monitoring": false,
+    "versions": {
+      "repository": "bd71865",
+      "backend": "0f3c2a1",
+      "k6": "grafana/k6:2.4.0",
+      "postgres": "postgres:18.7",
+      "docker": "29.1.3"
+    },
+    "dataset": "3f9a1c0b7d2e"
+  },
+  "plan": { "firstRate": 10, "increase": 10, "maximumRate": 100, "stepSeconds": 120 },
+  "steps": [
+    {
+      "arrivalRate": 10,
+      "durationSeconds": 120,
+      "measured": {
+        "journeys": 1200,
+        "journeysPerSecond": 10,
+        "droppedJourneys": 0,
+        "virtualUsers": 100,
+        "mostBusyVirtualUsers": 12,
+        "requests": 4570,
+        "requestsPerSecond": 38.08,
+        "logins": 0,
+        "tokenRenewals": 0,
+        "groups": {
+          "article-list": { "requests": 1080, "failures": 0, "p95": 150.2, "p99": 260.4 },
+          "simple-read": { "requests": 2870, "failures": 0, "p95": 40.3, "p99": 85.1 },
+          "write": { "requests": 620, "failures": 0, "p95": 110.7, "p99": 230.9 }
+        }
+      }
+    },
+    {
+      "arrivalRate": 20,
+      "durationSeconds": 120,
+      "measured": {
+        "journeys": 2400,
+        "journeysPerSecond": 20,
+        "droppedJourneys": 0,
+        "virtualUsers": 200,
+        "mostBusyVirtualUsers": 31,
+        "requests": 9140,
+        "requestsPerSecond": 76.17,
+        "logins": 0,
+        "tokenRenewals": 0,
+        "groups": {
+          "article-list": { "requests": 2160, "failures": 0, "p95": 290.5, "p99": 540.8 },
+          "simple-read": { "requests": 5740, "failures": 1, "p95": 70.6, "p99": 160.2 },
+          "write": { "requests": 1240, "failures": 0, "p95": 210.4, "p99": 420.3 }
+        }
+      }
+    },
+    {
+      "arrivalRate": 30,
+      "durationSeconds": 120,
+      "measured": {
+        "journeys": 3600,
+        "journeysPerSecond": 30,
+        "droppedJourneys": 0,
+        "virtualUsers": 300,
+        "mostBusyVirtualUsers": 88,
+        "requests": 13710,
+        "requestsPerSecond": 114.25,
+        "logins": 0,
+        "tokenRenewals": 0,
+        "groups": {
+          "article-list": { "requests": 3240, "failures": 0, "p95": 612.7, "p99": 1450.1 },
+          "simple-read": { "requests": 8610, "failures": 2, "p95": 160.9, "p99": 380.6 },
+          "write": { "requests": 1860, "failures": 0, "p95": 450.2, "p99": 910.5 }
+        }
+      }
+    }
+  ]
+}

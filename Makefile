@@ -7,12 +7,18 @@ DATASET := docker compose run --rm --env PYTHONPATH=/app --volume "$(CURDIR)/dat
 # smoke test's length, so the load test's default is kept apart.
 RATE ?= 10
 LOAD_DURATION = $(or $(DURATION),10m)
+# The capacity test's steps, in Journeys per second, and how long each lasts. A shorter step is
+# only for trying the test out: Capacity is measured with 2-minute steps.
+FIRST_RATE ?= 10
+RATE_INCREASE ?= 10
+MAX_RATE ?= 100
+STEP_DURATION ?= 2m
 # While monitoring runs, k6 also sends its metrics to Prometheus, and its CPU pinning is checked
 # with the others'. Tests run the same without it.
 MONITORING = $(shell docker compose --profile monitoring ps --quiet --status running prometheus 2>/dev/null)
 K6_OUT = $(if $(MONITORING),--out experimental-prometheus-rw)
 
-.PHONY: help setup up down monitor restore snapshot smoke load judge queries test lint format
+.PHONY: help setup up down monitor restore snapshot smoke load capacity judge queries test lint format
 
 help: ## Show the available commands
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -51,6 +57,13 @@ load: up restore ## Run the Workload at RATE Journeys/s for DURATION (10m), and 
 		run $(K6_OUT) --env RATE=$(RATE) --env DURATION=$(LOAD_DURATION) --summary-export /results/k6-summary.json /src/tests/load.ts; \
 	status=$$?; if [ $$status -ne 0 ] && [ $$status -ne 99 ]; then exit $$status; fi; \
 	npx tsx tools/cli.ts record results/k6-summary.json --rate $(RATE) --duration $(LOAD_DURATION) --dataset "$$dataset" $(if $(K6_OUT),--monitoring)
+
+# Restores the Dataset once: each step starts where the one before it left off, as with a load that
+# keeps rising.
+capacity: up restore ## Raise the Arrival Rate every 2 minutes until a Target is missed, and report Capacity
+	@dataset=$$($(DATASET) identify) || exit $$?; \
+	npx tsx tools/cli.ts capacity --first $(FIRST_RATE) --increase $(RATE_INCREASE) --maximum $(MAX_RATE) \
+		--step-duration $(STEP_DURATION) --dataset "$$dataset" $(if $(K6_OUT),--monitoring)
 
 judge: ## Judge saved results again: make judge RESULTS=results/load-....json
 	@npx tsx tools/cli.ts judge $(RESULTS)

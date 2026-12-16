@@ -2,16 +2,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { JudgedGroup } from "../src/targets.ts";
-import type { GroupResult, SavedResults } from "./results.ts";
+import type { GroupResult, LoadResults } from "./results.ts";
 import { judge } from "./verdict.ts";
 
-function savedRun(name: string): SavedResults {
+function savedRun(name: string): LoadResults {
   const url = new URL(`saved-results/${name}.json`, import.meta.url);
-  return JSON.parse(readFileSync(url, "utf8")) as SavedResults;
+  return JSON.parse(readFileSync(url, "utf8")) as LoadResults;
 }
 
 /** The run in `targets-met.json`, with one request group measured differently. */
-function withGroup(group: JudgedGroup, changes: Partial<GroupResult>): SavedResults {
+function withGroup(group: JudgedGroup, changes: Partial<GroupResult>): LoadResults {
   const results = savedRun("targets-met");
   const measured = results.measured.groups[group];
   assert.ok(measured, `targets-met.json has no ${group} group`);
