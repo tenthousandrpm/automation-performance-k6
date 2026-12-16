@@ -4,9 +4,9 @@ import { loggedInReader } from "../journeys/logged-in-reader.ts";
 import { logInVirtualUsers } from "../journeys/sessions.ts";
 import { writer } from "../journeys/writer.ts";
 import { targetThresholds, workloadGroups } from "../targets.ts";
-import { workloadScenarios } from "../workload.ts";
+import { journeyThresholds, workloadScenarios } from "../workload.ts";
 
-// Journeys per second. Normal Load isn't known until Capacity has been measured, so it is a setting.
+// Journeys per second. `make load` sets it to Normal Load unless told otherwise.
 const arrivalRate = Number(__ENV["RATE"]);
 if (!(arrivalRate > 0)) {
   throw new Error(
@@ -19,7 +19,7 @@ const duration = __ENV["DURATION"] ?? "10m";
 // Targets at the end of the run, and make k6 report each request group's figures.
 export const options: Options = {
   scenarios: workloadScenarios(arrivalRate, duration),
-  thresholds: targetThresholds(workloadGroups),
+  thresholds: { ...targetThresholds(workloadGroups), ...journeyThresholds() },
   summaryTrendStats: ["avg", "med", "p(95)", "p(99)", "max"],
   // Every VU's user logs in first, and checking a password is slow on purpose.
   setupTimeout: "10m",

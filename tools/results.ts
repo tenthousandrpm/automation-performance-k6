@@ -90,8 +90,25 @@ export interface Measured {
   /** Logins during the load, not counting those before it. */
   logins: number;
   tokenRenewals: number;
+  /**
+   * Each Journey's own figures. k6 gives every Journey its own VUs, so one Journey can run out of
+   * them while the others have VUs free. Missing in results saved before they were recorded.
+   */
+  journeyResults?: Record<JourneyName, JourneyResult>;
   /** The judged request groups. A group without requests is missing. */
   groups: Partial<Record<JudgedGroup, GroupResult>>;
+}
+
+/** One Journey's figures during the load. */
+export interface JourneyResult {
+  /** The Journeys of this kind k6 was asked to start per second. */
+  arrivalRate: number;
+  /** The VUs k6 had for starting them. */
+  virtualUsers: number;
+  /** Journeys of this kind that k6 couldn't start on time. */
+  droppedJourneys: number;
+  /** How long the slowest 1% of them took, in seconds. */
+  p99Seconds: number;
 }
 
 /** What k6 measured for one request group. */

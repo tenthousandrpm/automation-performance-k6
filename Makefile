@@ -2,10 +2,12 @@
 # Runs in the Backend's image, because it uses the Backend's migrations and password hashing.
 DATASET := docker compose run --rm --env PYTHONPATH=/app --volume "$(CURDIR)/dataset:/dataset:ro" backend python /dataset/snapshot.py
 
-# The load test's Arrival Rate in Journeys per second, and how long it lasts. Normal Load isn't
-# known until Capacity has been measured, so the rate is a setting for now. DURATION also sets the
-# smoke test's length, so the load test's default is kept apart.
-RATE ?= 10
+# The load test's Arrival Rate in Journeys per second, and how long it lasts. The rate defaults to
+# Normal Load: half of the Capacity of 28 Journeys/s measured on the reference machine with the
+# default CPU pinning (see README.md). It only holds for that setup. DURATION also sets the smoke
+# test's length, so the load test's default is kept apart.
+NORMAL_LOAD := 14
+RATE ?= $(NORMAL_LOAD)
 LOAD_DURATION = $(or $(DURATION),10m)
 # The capacity test's Steps, in Journeys per second.
 FIRST_RATE ?= 10
@@ -46,7 +48,7 @@ snapshot: ## Generate the Dataset again and save it
 smoke: restore ## Check that the tests and the Backend work, in about a minute. Longer with DURATION=6m
 	docker compose run --rm k6 run $(K6_OUT) $(if $(DURATION),--env DURATION=$(DURATION)) /src/tests/smoke.ts
 
-load: up restore ## Run the Workload at RATE Journeys/s for DURATION (10m), and judge it against the Targets
+load: up restore ## Run the Workload at Normal Load (RATE=14) for DURATION (10m), and judge it against the Targets
 	@dataset=$$($(DATASET) identify) || exit $$?; \
 	npx tsx tools/cli.ts load --rate $(RATE) --duration $(LOAD_DURATION) --dataset "$$dataset" $(if $(K6_OUT),--monitoring)
 

@@ -4,7 +4,7 @@
 
 Performance tests in TypeScript and [k6](https://k6.io/) for a [RealWorld](https://github.com/realworld-apps/realworld) Backend. The goal is to find how much load the Backend can take on a fixed setup, what limits it, and whether a change made it slower.
 
-This is work in progress. So far there are a smoke test, a load test, a capacity test and monitoring, and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
+This is work in progress. So far there are a smoke test, a load test, a capacity test, monitoring and the [first Findings](#capacity-on-the-reference-machine), and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
 
 ## Getting started
 
@@ -22,22 +22,22 @@ Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled
 
 ## Commands
 
-| Command         | What it does                                                                                                            |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `make setup`    | Fetches the Backend and installs the development dependencies                                                           |
-| `make up`       | Starts the Backend and waits until it is ready                                                                          |
-| `make down`     | Stops the Backend and monitoring, and keeps their data                                                                  |
-| `make monitor`  | Starts Prometheus and Grafana, and sends them the metrics of the tests that follow                                      |
-| `make restore`  | Puts the Backend's database back to the Dataset                                                                         |
-| `make snapshot` | Generates the Dataset again and saves it                                                                                |
-| `make smoke`    | Restores the Dataset, then checks that the tests and the Backend work, in about a minute. `DURATION=6m` makes it longer |
-| `make load`     | Restores the Dataset, runs the Workload at `RATE` Journeys per second (10) for `DURATION` (10m), and judges the run     |
-| `make capacity` | Restores the Dataset, raises the Arrival Rate every 2 minutes until a Target is missed, and reports Capacity            |
-| `make judge`    | Judges saved results again: `make judge RESULTS=results/load-....json`                                                  |
-| `make queries`  | Shows the database queries that took the most time since the last restore                                               |
-| `make test`     | Tests the verdict logic on saved results, without Docker                                                                |
-| `make lint`     | Checks lint rules, formatting and types                                                                                 |
-| `make format`   | Fixes lint problems and formats the code                                                                                |
+| Command         | What it does                                                                                                                     |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `make setup`    | Fetches the Backend and installs the development dependencies                                                                    |
+| `make up`       | Starts the Backend and waits until it is ready                                                                                   |
+| `make down`     | Stops the Backend and monitoring, and keeps their data                                                                           |
+| `make monitor`  | Starts Prometheus and Grafana, and sends them the metrics of the tests that follow                                               |
+| `make restore`  | Puts the Backend's database back to the Dataset                                                                                  |
+| `make snapshot` | Generates the Dataset again and saves it                                                                                         |
+| `make smoke`    | Restores the Dataset, then checks that the tests and the Backend work, in about a minute. `DURATION=6m` makes it longer          |
+| `make load`     | Restores the Dataset, runs the Workload at Normal Load (`RATE`, 14 Journeys per second) for `DURATION` (10m), and judges the run |
+| `make capacity` | Restores the Dataset, raises the Arrival Rate every 2 minutes until a Target is missed, and reports Capacity                     |
+| `make judge`    | Judges saved results again: `make judge RESULTS=results/load-....json`                                                           |
+| `make queries`  | Shows the database queries that took the most time since the last restore                                                        |
+| `make test`     | Tests the verdict logic on saved results, without Docker                                                                         |
+| `make lint`     | Checks lint rules, formatting and types                                                                                          |
+| `make format`   | Fixes lint problems and formats the code                                                                                         |
 
 `make` on its own lists the commands.
 
@@ -57,6 +57,8 @@ k6 and the Backend share one machine ([ADR 0002](docs/adr/0002-run-load-and-back
 | Monitoring and the system | 0, 6, 7 | `0,6,7,8,14,15` |
 
 The system itself isn't pinned, so it may also use the other cores. Machines with fewer cores, or that number their hardware threads differently, set `BACKEND_CPUSET`, `DB_CPUSET`, `K6_CPUSET` and `MONITORING_CPUSET` in `.env` (see `lscpu --extended`). An empty value leaves a container unpinned, as CI does. `make up` refuses a pinning that gives a CPU to two containers, or splits a core's hardware threads between them. `make monitor`, and `make up` while monitoring runs, also check monitoring's, so `MONITORING_CPUSET` only matters if you use it. Results measured with another pinning aren't comparable.
+
+The pinning was reviewed after the first capacity runs, and is fixed from here on. PostgreSQL's core runs out first, at about 28 Journeys per second, while the Backend uses about a quarter of its CPUs and k6 under 2% of its own. Moving a core from k6 to PostgreSQL would probably raise Capacity, though that wasn't measured, but not change what limits it, and would leave k6 less room for the spike test.
 
 ## The Backend
 
@@ -79,7 +81,7 @@ Users are called `user-1` to `user-1000`. They log in as `user-1@example.com` an
 | API clients | `src/clients/`          | Know the endpoints and label each request with its group. They never judge it              |
 | Journeys    | `src/journeys/`         | Combine client calls, and check each response's status and main content                    |
 | Dataset     | `dataset/`, `src/data/` | Generates and restores the Dataset, and tells the Journeys which users and articles it has |
-| Workload    | `src/workload.ts`       | Each Journey's share of the Arrival Rate                                                   |
+| Workload    | `src/workload.ts`       | Each Journey's share of the Arrival Rate, and the k6 scenarios and VUs that start it       |
 | Targets     | `src/targets.ts`        | The Targets per request group, for k6's thresholds and the verdict                         |
 | Test types  | `src/tests/`            | Combine Journeys with a load shape, and decide when a run fails                            |
 | Verdict     | `tools/`                | Saves a run's results and decides its outcome, in Node without k6 or Docker                |
@@ -112,7 +114,7 @@ Logins and renewals are labelled with their own request groups, `login` and `tok
 | Logged-in reader | 20%   |
 | Writer           | 10%   |
 
-The Workload is an assumption, because there is no real traffic to copy. Normal Load is half of Capacity, which isn't measured yet, so the Arrival Rate is a setting for now: `make load RATE=20`.
+The Workload is an assumption, because there is no real traffic to copy. Normal Load is half of Capacity: 14 Journeys per second on the reference machine, see [the capacity test](#the-capacity-test). Another Arrival Rate is a setting, `make load RATE=20`, and so is another length, `make load DURATION=30m`. On another machine or pinning, measure Capacity first, because Normal Load only holds for the setup it was measured on.
 
 Each request group is judged against its Targets:
 
@@ -127,8 +129,10 @@ Fewer than 0.1% of a group's requests may fail, and a response with the wrong st
 A run has one of three outcomes:
 
 - **Targets met**: `make load` succeeds.
-- **Targets missed**: `make load` fails and names each request group that missed a Target, and by how much. If the Backend was so slow that every VU was busy and Journeys couldn't start on time, that is a missed Target too.
-- **Run invalid**: k6 couldn't start every Journey on time although it had VUs free, or every Target was met anyway. Then k6 itself couldn't keep up, the Backend didn't get the intended load, and slow responses might be k6's fault. It also fails `make load`. A judged request group without requests makes a run invalid too.
+- **Targets missed**: `make load` fails and names each request group that missed a Target, and by how much. If the Backend was so slow that all of a Journey's VUs were busy and its Journeys couldn't start on time, that is a missed Target too.
+- **Run invalid**: k6 couldn't start every Journey on time although that Journey had VUs free, or every Target was met anyway. Then k6 itself couldn't keep up, the Backend didn't get the intended load, and slow responses might be k6's fault. It also fails `make load`. A judged request group without requests makes a run invalid too.
+
+Each Journey has its own VUs, ten times its Arrival Rate, so one Journey can run out of them while the others have VUs free. k6 can't say how many of one Journey's VUs were busy, so the verdict works it out. The Backend kept them all busy if that Journey's slowest 1% took longer than its VUs allow, 10 seconds, and at least as many VUs were busy in all as the Journeys that couldn't start have. Otherwise k6 couldn't keep up.
 
 k6 shows the Targets as thresholds at the end of a run. The outcome itself comes from the verdict logic in [`tools/`](tools/), which reads the saved results without k6 or Docker. `make test` tests it on saved results, in CI too.
 
@@ -155,6 +159,35 @@ Each Step is a k6 run of its own, judged on its own requests exactly like a load
 - **Incomplete**: the test stopped early, for example because k6 failed.
 
 Each of these except the first fails `make capacity`. The results are saved after every Step in `results/capacity-....json`, with the same setup and versions as a load test's, and the top database queries of the whole test next to them. `make judge` reports them again. Capacity is only published once three separate runs agree.
+
+### Capacity on the reference machine
+
+**Capacity is 28 Journeys per second**, about 109 requests per second, on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Three separate runs of `make capacity FIRST_RATE=18 RATE_INCREASE=2 MAX_RATE=40` agree, with monitoring on, nothing else heavy running and the `automation-api-pytest` containers stopped:
+
+| Run | p95 at 28 Journeys/s: article-list, simple-read, write | First Step that missed |
+| --- | ------------------------------------------------------ | ---------------------- |
+| 1   | 114.9 ms, 40.1 ms, 36.2 ms                             | 30, p95 up to 2.9 s    |
+| 2   | 114.9 ms, 38.9 ms, 36.4 ms                             | 30, p95 up to 2.8 s    |
+| 3   | 107.8 ms, 36.1 ms, 34.2 ms                             | 30, p95 up to 2.8 s    |
+
+The runs differ by up to 11% in p95 at 28 Journeys per second (simple-read: 36.1 to 40.1 ms), and in how many Journeys k6 couldn't start at 30: 116, 107 and 54. No request failed in any Step.
+
+Normal Load is therefore 14 Journeys per second, and the load test met every Target there: p95 72.6 ms for article lists, 20.3 ms for simple reads and 19.9 ms for writes, with no failures.
+
+What runs out first is PostgreSQL's single core, between 28 and 30 Journeys per second, while the Backend uses about a quarter of its CPUs. Then Gunicorn's workers all wait on it, and every request queues behind them, which is why all groups miss their Targets at once. The Findings, each with its evidence:
+
+- [#25](https://github.com/tenthousandrpm/automation-performance-k6/issues/25) Article lists count the favorites of every article to show 20
+- [#26](https://github.com/tenthousandrpm/automation-performance-k6/issues/26) Article lists count their articles by joining every favorite
+- [#27](https://github.com/tenthousandrpm/automation-performance-k6/issues/27) Every request opens a new database connection
+
+The spec's suspected causes, from reading the code, came out as follows:
+
+| Suspected cause                                                                    | Outcome                                                                                                                                                                                                                                       |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| List pages run extra queries for every article, for its tags and author            | Confirmed, small: 40 extra queries per list, but about 1.4% of the time taken by the 25 query shapes that took longest in all. Not a Finding                                                                                                  |
+| Article lists count favorites on every request, and their sort column has no index | Confirmed as [#25](https://github.com/tenthousandrpm/automation-performance-k6/issues/25) and [#26](https://github.com/tenthousandrpm/automation-performance-k6/issues/26). The missing index alone is ruled out: one doesn't change the plan |
+| Every request that uses the database opens a new connection                        | Confirmed as [#27](https://github.com/tenthousandrpm/automation-performance-k6/issues/27)                                                                                                                                                     |
+| Reading the current user adds a session row each time                              | Confirmed: 274 rows after 142 logins and 132 renewals. An effect isn't shown, at one renewal every 5 seconds                                                                                                                                  |
 
 ## Monitoring
 
