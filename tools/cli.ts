@@ -339,7 +339,7 @@ function reportComparison(path: string): number {
   const lines = [
     "",
     `Regression check: ${path} against the Baseline, ${baselinePath}`,
-    `Backend ${baseline.setup.versions["backend"] ?? "unknown"} in the Baseline, ${run.setup.versions["backend"] ?? "unknown"} in this run. ` +
+    `Backend ${backendVersion(baseline)} in the Baseline, ${backendVersion(run)} in this run. ` +
       `The Baseline ran at ${String(baseline.arrivalRate)} Journeys/s for ${String(baseline.durationSeconds)} s, Dataset ${baseline.setup.dataset}`,
     ...(comparison.acceptedDifferences.length > 0
       ? [
@@ -398,8 +398,8 @@ function replaceBaseline(path: string): void {
     [
       previous === undefined
         ? `${path} is now the Baseline, in ${baselinePath}.`
-        : `${path} replaced the Baseline from ${previous.finishedAt}, Backend ${previous.setup.versions["backend"] ?? "unknown"}, in ${baselinePath}.`,
-      `Backend ${results.setup.versions["backend"] ?? "unknown"}, ${String(results.arrivalRate)} Journeys/s for ${String(results.durationSeconds)} s, Dataset ${results.setup.dataset}, ${outcomeLabels[verdict.outcome]}.`,
+        : `${path} replaced the Baseline from ${previous.finishedAt}, Backend ${backendVersion(previous)}, in ${baselinePath}.`,
+      `Backend ${backendVersion(results)}, ${String(results.arrivalRate)} Journeys/s for ${String(results.durationSeconds)} s, Dataset ${results.setup.dataset}, ${outcomeLabels[verdict.outcome]}.`,
       "Commit it to keep it.",
     ].join("\n"),
   );
@@ -417,10 +417,8 @@ function reportVariation(paths: string[]): void {
     if (comparison.outcome === "incomparable" || comparison.outcome === "invalid") {
       fail(
         [
-          `${paths[index] ?? ""} can't be compared with ${paths[0] ?? ""}:`,
-          ...comparison.problems.map(
-            (problem) => `  ${problem.replace("the Baseline", "the first")}`,
-          ),
+          `${paths[index] ?? ""} can't be compared with ${paths[0] ?? ""}, taken as the Baseline:`,
+          ...comparison.problems.map((problem) => `  ${problem}`),
         ].join("\n"),
       );
     }
@@ -447,6 +445,10 @@ function reportVariation(paths: string[]): void {
       `The allowed increase is ${String(Math.round(allowedIncrease * 100))}%.`,
     ].join("\n"),
   );
+}
+
+function backendVersion(results: LoadResults): string {
+  return results.setup.versions["backend"] ?? "unknown";
 }
 
 function readBaseline(): LoadResults {

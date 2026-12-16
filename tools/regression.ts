@@ -19,11 +19,12 @@ export interface Comparison {
 }
 
 const percentiles = ["p95", "p99"] as const;
+type Percentile = (typeof percentiles)[number];
 
 /** How one percentile of one request group's response times changed. */
 export interface Change {
   group: JudgedGroup;
-  percentile: (typeof percentiles)[number];
+  percentile: Percentile;
   /** Milliseconds. */
   baseline: number;
   run: number;
@@ -78,7 +79,7 @@ function conditions(baseline: LoadResults, run: LoadResults): Condition[] {
       kind: "load",
       value: ({ workload }) =>
         Object.entries(workload)
-          .map(([journey, share]) => `${journey} ${String(Math.round(share * 1000) / 10)}%`)
+          .map(([journey, share]) => `${journey} ${percent(share)}`)
           .join(", "),
     },
     { name: "CPU", kind: "setup", value: ({ setup }) => setup.hardware.cpu },
@@ -195,7 +196,7 @@ function percent(share: number): string {
 /** How much one percentile of one request group varied between repeated runs. */
 export interface Variation {
   group: JudgedGroup;
-  percentile: (typeof percentiles)[number];
+  percentile: Percentile;
   /** Milliseconds, in the fastest and the slowest run. */
   lowest: number;
   highest: number;

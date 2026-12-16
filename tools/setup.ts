@@ -26,7 +26,7 @@ export function collectSetup(dataset: string, monitoring: boolean): Setup {
       ? { ...cpuPinning(config), monitoring: monitoringCpus(config) }
       : cpuPinning(config),
     monitoring,
-    gunicornWorkers: Number(config.services.backend?.environment?.["GUNICORN_WORKERS"]),
+    ...gunicornWorkers(config),
     versions: {
       repository: run("git", ["describe", "--always", "--dirty", "--abbrev=12"]),
       backend: run("git", ["-C", "backend", "rev-parse", "--short=12", "HEAD"]),
@@ -99,6 +99,12 @@ function composeConfig(): ComposeConfig {
       "json",
     ]),
   ) as ComposeConfig;
+}
+
+/** Gunicorn's workers in the Backend, left out if Compose doesn't set them. */
+function gunicornWorkers(config: ComposeConfig): Pick<Setup, "gunicornWorkers"> {
+  const workers = Number(config.services.backend?.environment?.["GUNICORN_WORKERS"]);
+  return Number.isInteger(workers) && workers > 0 ? { gunicornWorkers: workers } : {};
 }
 
 /** The CPUs of the monitoring containers, or `null` if they aren't pinned. */

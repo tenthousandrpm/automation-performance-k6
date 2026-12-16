@@ -186,6 +186,19 @@ describe("comparing load tests of an unchanged Backend", () => {
   });
 });
 
+describe("checking the unchanged Backend after the Baseline was chosen", () => {
+  it("passes, within 3% of the Baseline", () => {
+    const comparison = compareWithBaseline(
+      savedRun("unchanged-backend-4"),
+      savedRun("unchanged-backend-checked"),
+    );
+    assert.equal(comparison.outcome, "passed");
+    const largest = Math.max(...comparison.changes.map(({ increase }) => increase));
+    // write's p99, from 21.98 ms to 22.62 ms.
+    assert.equal(Math.round(largest * 1000) / 10, 2.9);
+  });
+});
+
 describe("comparing a load test of a Backend with 2 Gunicorn workers instead of 4", () => {
   it("refuses it without being told to accept a different setup", () => {
     const comparison = compareWithBaseline(

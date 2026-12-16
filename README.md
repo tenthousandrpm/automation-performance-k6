@@ -221,9 +221,9 @@ Before choosing how much slower counts as a Regression, the load test ran 5 time
 
 From the fastest run to the slowest, a percentile rose by at most 8.5% (simple-read p95), and by 4.8% to 5.9% for the others. `make variation` works this out from saved results. The Baseline may be any of these runs and a later run any other, so the allowed increase must be above the largest difference between two of them.
 
-**The allowed increase is 20%**, more than twice that. Five runs show only part of the variation: the capacity runs, on another day and at twice the load, differed by up to 11%. A slowdown of a fifth is still caught, which on article lists is about 15 ms. Each of the 5 runs passes the check against each other, and [`tools/regression.test.ts`](tools/regression.test.ts) tests that on the saved runs. Why one run against one Baseline, with a fixed share, is in [ADR 0004](docs/adr/0004-compare-one-run-with-the-baseline-by-a-fixed-share.md). The 20% only holds for this Arrival Rate and setup.
+**The allowed increase is 20%**, more than twice that. Five runs show only part of the variation: the capacity runs, on another day and at twice the load, differed by up to 11%. A Backend a fifth slower is still caught, which on article lists is about 15 ms. Each of the 5 runs passes the check against each other, and [`tools/regression.test.ts`](tools/regression.test.ts) tests that on the saved runs, together with the two checks below. Why one run against one Baseline, with a fixed share, is in [ADR 0004](docs/adr/0004-compare-one-run-with-the-baseline-by-a-fixed-share.md). The 20% only holds for this Arrival Rate and setup.
 
-### Proof that it catches a slowdown
+### Proof that it catches a Regression
 
 On the unchanged Backend, `make regression` passes: every percentile was within 3% of the Baseline's.
 
