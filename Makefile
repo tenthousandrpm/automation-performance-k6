@@ -7,8 +7,10 @@ DATASET := docker compose run --rm --env PYTHONPATH=/app --volume "$(CURDIR)/dat
 # smoke test's length, so the load test's default is kept apart.
 RATE ?= 10
 LOAD_DURATION = $(or $(DURATION),10m)
-# While monitoring runs, k6 also sends its metrics to Prometheus. Tests run the same without it.
-K6_OUT = $(if $(shell docker compose --profile monitoring ps --quiet --status running prometheus 2>/dev/null),--out experimental-prometheus-rw)
+# While monitoring runs, k6 also sends its metrics to Prometheus, and its CPU pinning is checked
+# with the others'. Tests run the same without it.
+MONITORING = $(shell docker compose --profile monitoring ps --quiet --status running prometheus 2>/dev/null)
+K6_OUT = $(if $(MONITORING),--out experimental-prometheus-rw)
 
 .PHONY: help setup up down monitor restore snapshot smoke load judge queries test lint format
 
@@ -20,7 +22,7 @@ setup: ## Fetch the Backend and install the development dependencies
 	npm ci
 
 up: ## Start the Backend and wait until it is ready
-	@npx tsx tools/cli.ts check-cpu-pinning
+	@npx tsx tools/cli.ts check-cpu-pinning $(if $(MONITORING),--with-monitoring)
 	docker compose up --build --detach --wait
 
 down: ## Stop the Backend and monitoring, and keep their data

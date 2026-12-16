@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import type { Setup } from "./results.ts";
 
-type Container = keyof Setup["cpuPinning"];
+type Container = "backend" | "db" | "k6";
 /** The monitoring containers, which share their CPUs with each other and with the system. */
 const monitoringServices = ["prometheus", "grafana", "cadvisor"] as const;
 type Owner = Container | "monitoring";
@@ -22,7 +22,9 @@ export function collectSetup(dataset: string, monitoring: boolean): Setup {
       memoryGiB: Math.round((os.totalmem() / 2 ** 30) * 10) / 10,
       kernel: os.release(),
     },
-    cpuPinning: cpuPinning(config),
+    cpuPinning: monitoring
+      ? { ...cpuPinning(config), monitoring: monitoringCpus(config) }
+      : cpuPinning(config),
     monitoring,
     versions: {
       repository: run("git", ["describe", "--always", "--dirty", "--abbrev=12"]),
@@ -103,7 +105,7 @@ function monitoringCpus(config: ComposeConfig): string | null {
   return cpus.size === 0 ? null : [...cpus].join(",");
 }
 
-function cpuPinning(config: ComposeConfig): Setup["cpuPinning"] {
+function cpuPinning(config: ComposeConfig): Record<Container, string | null> {
   const pinned = (container: Container) => {
     const cpuset = config.services[container]?.cpuset ?? "";
     return cpuset === "" ? null : cpuset;
