@@ -4,7 +4,7 @@
 
 Performance tests in TypeScript and [k6](https://k6.io/) for a [RealWorld](https://github.com/realworld-apps/realworld) Backend. The goal is to find how much load the Backend can take on a fixed setup, what limits it, and whether a change made it slower.
 
-This is work in progress. So far there are a smoke test, a load test and monitoring, and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
+This is work in progress. So far there are a smoke test, a load test, a capacity test and monitoring, and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
 
 ## Getting started
 
@@ -32,6 +32,7 @@ Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled
 | `make snapshot` | Generates the Dataset again and saves it                                                                                |
 | `make smoke`    | Restores the Dataset, then checks that the tests and the Backend work, in about a minute. `DURATION=6m` makes it longer |
 | `make load`     | Restores the Dataset, runs the Workload at `RATE` Journeys per second (10) for `DURATION` (10m), and judges the run     |
+| `make capacity` | Restores the Dataset, raises the Arrival Rate every 2 minutes until a Target is missed, and reports Capacity            |
 | `make judge`    | Judges saved results again: `make judge RESULTS=results/load-....json`                                                  |
 | `make queries`  | Shows the database queries that took the most time since the last restore                                               |
 | `make test`     | Tests the verdict logic on saved results, without Docker                                                                |
@@ -133,6 +134,28 @@ k6 shows the Targets as thresholds at the end of a run. The outcome itself comes
 
 Each run saves its results in `results/`: the Arrival Rate and Workload, Journeys and requests per second, the figures for each request group, the hardware, the CPU pinning, the versions of this repo, the Backend, k6, PostgreSQL and Docker, and the Dataset's identifier. They don't contain the machine's name or its user. Results are only comparable with results from the same setup and Dataset.
 
+## The capacity test
+
+`make capacity` finds Capacity: the highest Arrival Rate at which the Backend meets every Target. It starts the Backend if needed, restores the Dataset, and runs the Workload in Steps of 2 minutes, raising the Arrival Rate at each Step:
+
+| Setting         | Default | What it is                           |
+| --------------- | ------- | ------------------------------------ |
+| `FIRST_RATE`    | 10      | The first Step, in Journeys/s        |
+| `RATE_INCREASE` | 10      | How much each Step adds, Journeys/s  |
+| `MAX_RATE`      | 100     | No Step goes above it, in Journeys/s |
+
+For example `make capacity FIRST_RATE=20 RATE_INCREASE=5 MAX_RATE=60`. With the defaults, the test lasts at most about 20 minutes, plus the logins before each Step. To try it out quickly, run only two Steps, such as `FIRST_RATE=2 RATE_INCREASE=2 MAX_RATE=4`.
+
+Each Step is a k6 run of its own, judged on its own requests exactly like a load test at that rate ([ADR 0003](docs/adr/0003-run-each-capacity-step-in-its-own-k6-run.md)). The test stops after the first Step that doesn't meet every Target. The report shows every Step, and then one of these:
+
+- **Capacity found**: names the last Step that met every Target, which is Capacity, and the first Step that missed one, with the Targets it missed. `make capacity` succeeds.
+- **No Step met the Targets**: even the first Step missed one. Start lower.
+- **Capacity wasn't reached**: every Step up to `MAX_RATE` met every Target. Go higher.
+- **Invalid**: k6 couldn't keep up at a Step, so that Step says nothing about the Backend's Capacity, and is never taken as it. The report still names the last Step that met every Target.
+- **Incomplete**: the test stopped early, for example because k6 failed.
+
+Each of these except the first fails `make capacity`. The results are saved after every Step in `results/capacity-....json`, with the same setup and versions as a load test's, and the top database queries of the whole test next to them. `make judge` reports them again. Capacity is only published once three separate runs agree.
+
 ## Monitoring
 
 `make monitor` starts Prometheus, Grafana and cAdvisor at fixed versions. Open Grafana at <http://localhost:3002>: the dashboard "Backend during a run" opens without logging in, and shows while a test runs:
@@ -144,9 +167,9 @@ Each run saves its results in `results/`: the Arrival Rate and Workload, Journey
 
 Changing the dashboard needs Grafana's admin login, `admin`/`admin` by default. Saved changes don't survive a restart: the dashboard comes from [`docker/monitoring/`](docker/monitoring/).
 
-While Prometheus runs, `make smoke` and `make load` tell k6 to send it their metrics. Without it, they run as before. Results record whether monitoring ran, because sending metrics is extra work for k6. Monitoring runs on the cores the system uses, not those of k6, the Backend or PostgreSQL. `make down` stops it, and Prometheus keeps its data for the next start.
+While Prometheus runs, `make smoke`, `make load` and `make capacity` tell k6 to send it their metrics. Without it, they run as before. Results record whether monitoring ran, because sending metrics is extra work for k6. Monitoring runs on the cores the system uses, not those of k6, the Backend or PostgreSQL. `make down` stops it, and Prometheus keeps its data for the next start.
 
-PostgreSQL always collects statistics on its queries with `pg_stat_statements`, monitored or not. `make restore` resets them, so they cover only the run that follows, including the logins before the load. `make load` saves the 25 queries that took the most time next to its results, as `results/load-...-queries.csv`. `make queries` shows them at any time. Statistics are per query shape, with values replaced by `$1`, `$2` and so on, so a query that runs for every article on a list counts as one.
+PostgreSQL always collects statistics on its queries with `pg_stat_statements`, monitored or not. `make restore` resets them, so they cover only the run that follows, including the logins before the load. `make load` and `make capacity` save the 25 queries that took the most time next to their results, as `results/load-...-queries.csv` or `results/capacity-...-queries.csv`. `make queries` shows them at any time. Statistics are per query shape, with values replaced by `$1`, `$2` and so on, so a query that runs for every article on a list counts as one.
 
 ## Checks
 

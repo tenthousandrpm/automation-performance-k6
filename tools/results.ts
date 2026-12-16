@@ -5,15 +5,46 @@ import type { JourneyName } from "../src/workload.ts";
  * What a run saves: what was measured, and everything needed to know what it measured. Nothing in
  * it names the machine or its user.
  */
-export interface SavedResults {
-  test: "load";
+export type SavedResults = LoadResults | CapacityResults;
+
+/** What every saved run records besides its measurements. */
+interface RunRecord {
   finishedAt: string;
-  /** Journeys started per second. */
-  arrivalRate: number;
-  durationSeconds: number;
   /** Each Journey's share of the Arrival Rate. */
   workload: Record<JourneyName, number>;
   setup: Setup;
+}
+
+/** A load test: the Workload at one Arrival Rate. */
+export interface LoadResults extends RunRecord, Step {
+  test: "load";
+}
+
+/**
+ * A capacity test: the Workload at a rising Arrival Rate, one Step after another. The Steps that
+ * ran are saved in order. The test stops after the first Step that didn't meet every Target, so
+ * the planned Steps may not all be there.
+ */
+export interface CapacityResults extends RunRecord {
+  test: "capacity";
+  plan: CapacityPlan;
+  steps: Step[];
+}
+
+/** The Arrival Rates a capacity test's Steps go through, in Journeys per second. */
+export interface CapacityPlan {
+  firstRate: number;
+  increase: number;
+  /** No Step goes above it. */
+  maximumRate: number;
+  stepSeconds: number;
+}
+
+/** The Workload at one Arrival Rate, measured on its own. */
+export interface Step {
+  /** Journeys started per second. */
+  arrivalRate: number;
+  durationSeconds: number;
   measured: Measured;
 }
 

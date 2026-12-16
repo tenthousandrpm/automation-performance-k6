@@ -2,33 +2,55 @@
  * Commands around saved results. Run by make:
  * - `check-cpu-pinning [--with-monitoring]`: stops if the configured CPU pinning can't be used,
  *   including monitoring's with `--with-monitoring`
- * - `record <k6 summary> --rate <Journeys/s> --duration <k6 duration> --dataset <id> [--monitoring]`:
- *   saves a load test's results and its top database queries in `results/`, then judges them.
- *   `--monitoring` says that k6 sent its metrics to Prometheus
- * - `judge <results file>`: judges saved results again
+ * - `load --rate <Journeys/s> --duration <k6 duration> --dataset <id> [--monitoring]`: runs a load
+ *   test, saves its results and top database queries in `results/`, then judges them.
+ *   `--monitoring` makes k6 send its metrics to Prometheus
+ * - `capacity --first-rate <Journeys/s> --rate-increase <Journeys/s> --max-rate <Journeys/s>
+ *   --dataset <id> [--monitoring]`: runs a capacity test, one k6 run per Step, until a Step doesn't
+ *   meet every Target or the maximum is reached. Saves its results and top database queries in
+ *   `results/`, then decides Capacity
+ * - `judge <results file>`: judges saved results again, of either test
  * - `queries`: prints the database queries that took the most time since the last restore
  *
- * After judging, the exit code is 0 if the Targets were met, 1 if one was missed and 2 if the run
- * is invalid. A command that couldn't do its work exits with 3.
+ * After judging a load test, the exit code is 0 if the Targets were met, 1 if one was missed and 2
+ * if the run is invalid. After a capacity test, it is 0 if Capacity was found, 1 if the Backend
+ * met the Targets at no Step or at every Step, and 2 if the test is invalid or stopped early. A
+ * command that couldn't do its work exits with 3.
  */
 
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { latencyTargets, workloadGroups } from "../src/targets.ts";
 import { workload } from "../src/workload.ts";
-import { measuredFromK6 } from "./k6-summary.ts";
-import type { SavedResults } from "./results.ts";
+import { type CapacityDecision, decideCapacity, plannedRates, stepSeconds } from "./capacity.ts";
+import { runWorkload } from "./k6.ts";
+import type { CapacityResults, LoadResults, SavedResults } from "./results.ts";
 import { topQueries } from "./queries.ts";
 import { collectSetup, cpuPinningProblems } from "./setup.ts";
 import { judge, type Outcome } from "./verdict.ts";
 
 const exitCodes: Record<Outcome, number> = { met: 0, missed: 1, invalid: 2 };
+const outcomeLabels: Record<Outcome, string> = {
+  met: "Targets met",
+  missed: "Targets missed",
+  invalid: "invalid",
+};
+const capacityExitCodes: Record<CapacityDecision["outcome"], number> = {
+  found: 0,
+  "none-passed": 1,
+  "not-reached": 1,
+  invalid: 2,
+  incomplete: 2,
+};
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     rate: { type: "string" },
     duration: { type: "string" },
+    "first-rate": { type: "string" },
+    "rate-increase": { type: "string" },
+    "max-rate": { type: "string" },
     dataset: { type: "string" },
     monitoring: { type: "boolean", default: false },
     "with-monitoring": { type: "boolean", default: false },
@@ -40,8 +62,11 @@ switch (command) {
   case "check-cpu-pinning":
     checkCpuPinning();
     break;
-  case "record":
-    process.exitCode = report(record(required(file, "the k6 summary")));
+  case "load":
+    process.exitCode = report(runLoadTest());
+    break;
+  case "capacity":
+    process.exitCode = report(runCapacityTest());
     break;
   case "judge":
     process.exitCode = report(required(file, "the results file"));
@@ -70,42 +95,115 @@ function checkCpuPinning(): void {
   }
 }
 
-/** Saves the results of the run that wrote `summaryPath`, deletes the summary, and returns the saved file. */
-function record(summaryPath: string): string {
-  const arrivalRate = Number(required(values.rate, "--rate"));
-  const duration = required(values.duration, "--duration");
-  const dataset = required(values.dataset, "--dataset");
-  if (!/^[0-9a-f]+$/.test(dataset)) {
-    fail(`"${dataset}" isn't a Dataset identifier.`);
+/** Runs a load test, and returns the file its results are saved in. */
+function runLoadTest(): string {
+  const arrivalRate = positiveNumber(values.rate, "--rate");
+  const durationSeconds = parseDuration(required(values.duration, "--duration"));
+  const setup = collectSetup(datasetOption(), values.monitoring);
+  const measured = runWorkload(arrivalRate, durationSeconds, values.monitoring);
+  if (measured === undefined) {
+    fail("The load test stopped.");
   }
-  const durationSeconds = parseDuration(duration);
-  const results: SavedResults = {
+  const results: LoadResults = {
     test: "load",
     finishedAt: new Date().toISOString(),
     arrivalRate,
     durationSeconds,
     workload,
-    setup: collectSetup(dataset, values.monitoring),
-    measured: measuredFromK6(readFileSync(summaryPath, "utf8"), durationSeconds),
+    setup,
+    measured,
   };
+  const path = save(results);
+  saveTopQueries(path);
+  return path;
+}
+
+/**
+ * Runs a capacity test and returns the file its results are saved in. Each Step is a k6 run of its
+ * own, so that it is judged on its own requests. The results are saved after every Step, so that
+ * a test that stops early keeps the Steps it ran.
+ */
+function runCapacityTest(): string {
+  const plan = {
+    firstRate: positiveNumber(values["first-rate"], "--first-rate"),
+    increase: positiveNumber(values["rate-increase"], "--rate-increase"),
+    maximumRate: positiveNumber(values["max-rate"], "--max-rate"),
+    stepSeconds,
+  };
+  if (plan.maximumRate < plan.firstRate) {
+    fail(
+      `The maximum, ${String(plan.maximumRate)}, is below the first Step, ${String(plan.firstRate)}.`,
+    );
+  }
+  const results: CapacityResults = {
+    test: "capacity",
+    finishedAt: new Date().toISOString(),
+    workload,
+    setup: collectSetup(datasetOption(), values.monitoring),
+    plan,
+    steps: [],
+  };
+  const path = save(results);
+  const rates = plannedRates(plan);
+  for (const [index, arrivalRate] of rates.entries()) {
+    console.log(
+      `\nStep ${String(index + 1)} of at most ${String(rates.length)}: ${String(arrivalRate)} Journeys/s for ${String(plan.stepSeconds)} s`,
+    );
+    const measured = runWorkload(arrivalRate, stepSeconds, values.monitoring);
+    if (measured === undefined) {
+      break;
+    }
+    const step = { arrivalRate, durationSeconds: stepSeconds, measured };
+    results.steps.push(step);
+    results.finishedAt = new Date().toISOString();
+    save(results, path);
+    const verdict = judge(step);
+    console.log(`Step at ${String(arrivalRate)} Journeys/s: ${outcomeLabels[verdict.outcome]}`);
+    if (verdict.outcome !== "met") {
+      break;
+    }
+  }
+  saveTopQueries(path);
+  return path;
+}
+
+/** Saves `results` in `path`, or in a new file named after the test and when it finished. */
+function save(results: SavedResults, path?: string): string {
   mkdirSync("results", { recursive: true });
-  const path = `results/load-${results.finishedAt.replace(/:/g, "-").replace(/\.\d+Z$/, "Z")}.json`;
-  writeFileSync(path, `${JSON.stringify(results, null, 2)}\n`);
-  // Statistics on the run's database queries, which are reset when the Dataset is restored. The
-  // run is judged even if they can't be saved.
+  const file =
+    path ??
+    `results/${results.test}-${results.finishedAt.replace(/:/g, "-").replace(/\.\d+Z$/, "Z")}.json`;
+  writeFileSync(file, `${JSON.stringify(results, null, 2)}\n`);
+  return file;
+}
+
+/**
+ * Saves statistics on the run's database queries next to its results. They are reset when the
+ * Dataset is restored. The run is judged even if they can't be saved.
+ */
+function saveTopQueries(resultsPath: string): void {
   try {
-    writeFileSync(path.replace(/\.json$/, "-queries.csv"), topQueries("csv"));
+    writeFileSync(resultsPath.replace(/\.json$/, "-queries.csv"), topQueries("csv"));
   } catch (error) {
     console.error(`Couldn't save the top database queries: ${String(error)}`);
   }
-  // It holds the tokens of the users that logged in.
-  rmSync(summaryPath);
-  return path;
+}
+
+function datasetOption(): string {
+  const dataset = required(values.dataset, "--dataset");
+  if (!/^[0-9a-f]+$/.test(dataset)) {
+    fail(`"${dataset}" isn't a Dataset identifier.`);
+  }
+  return dataset;
 }
 
 /** Prints the outcome of the saved results at `path`, and returns the exit code for it. */
 function report(path: string): number {
   const results = JSON.parse(readFileSync(path, "utf8")) as SavedResults;
+  return results.test === "capacity" ? reportCapacity(results, path) : reportLoad(results, path);
+}
+
+function reportLoad(results: LoadResults, path: string): number {
   const { measured } = results;
   const verdict = judge(results);
   const rows = workloadGroups.map((group) => {
@@ -143,6 +241,72 @@ function report(path: string): number {
   return exitCodes[verdict.outcome];
 }
 
+function reportCapacity(results: CapacityResults, path: string): number {
+  const { plan, steps } = results;
+  const decision = decideCapacity(results);
+  const rows = steps.map(({ arrivalRate, measured }) => [
+    String(arrivalRate),
+    String(measured.journeysPerSecond),
+    String(measured.requestsPerSecond),
+    String(measured.droppedJourneys),
+    `${String(measured.mostBusyVirtualUsers)} of ${String(measured.virtualUsers)}`,
+    outcomeLabels[judge({ measured }).outcome],
+  ]);
+  const lines = [
+    "",
+    `Capacity test: from ${String(plan.firstRate)} Journeys/s, ${String(plan.increase)} more every ${String(plan.stepSeconds)} s, ` +
+      `up to ${String(plan.maximumRate)}, Dataset ${results.setup.dataset}`,
+    "",
+    ...table([
+      ["Step (Journeys/s)", "Journeys/s", "Requests/s", "Dropped", "VUs busy", "Outcome"],
+      ...rows,
+    ]),
+    "",
+    ...capacityLines(decision),
+    `Results: ${path}`,
+  ];
+  console.log(lines.join("\n"));
+  return capacityExitCodes[decision.outcome];
+}
+
+/** What a capacity test found, in words. */
+function capacityLines(decision: CapacityDecision): string[] {
+  const rate = (journeysPerSecond: number) => `${String(journeysPerSecond)} Journeys/s`;
+  const problems = (list: string[]) => list.map((problem) => `  ${problem}`);
+  const lastPassed = (journeysPerSecond: number | null) =>
+    journeysPerSecond === null
+      ? "No Step met every Target before it."
+      : `The last Step that met every Target was ${rate(journeysPerSecond)}.`;
+  switch (decision.outcome) {
+    case "found":
+      return [
+        `Capacity: ${rate(decision.capacity)}, the last Step that met every Target.`,
+        `The first Step that missed one was ${rate(decision.firstFailed.arrivalRate)}:`,
+        ...problems(decision.firstFailed.problems),
+      ];
+    case "none-passed":
+      return [
+        `No Capacity: the first Step, ${rate(decision.firstFailed.arrivalRate)}, already missed a Target. Start lower with FIRST_RATE:`,
+        ...problems(decision.firstFailed.problems),
+      ];
+    case "not-reached":
+      return [
+        `Capacity wasn't reached: every Step up to the maximum, ${rate(decision.lastPassed)}, met every Target. Go higher with MAX_RATE.`,
+      ];
+    case "invalid":
+      return [
+        `No Capacity: the Step at ${rate(decision.invalidStep.arrivalRate)} is invalid, so it says nothing about the Backend's Capacity:`,
+        ...problems(decision.invalidStep.problems),
+        lastPassed(decision.lastPassed),
+      ];
+    case "incomplete":
+      return [
+        "No Capacity: the test stopped before a Step missed a Target or the maximum was reached.",
+        lastPassed(decision.lastPassed),
+      ];
+  }
+}
+
 function table(rows: string[][]): string[] {
   const widths =
     rows[0]?.map((_, column) => Math.max(...rows.map((row) => row[column]?.length ?? 0))) ?? [];
@@ -162,6 +326,14 @@ function parseDuration(duration: string): number {
   }
   const [, hours = "0", minutes = "0", seconds = "0"] = match;
   return Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+}
+
+function positiveNumber(value: string | undefined, name: string): number {
+  const number = Number(required(value, name));
+  if (!(number > 0) || !Number.isFinite(number)) {
+    fail(`${name} must be a number above 0, not "${String(value)}".`);
+  }
+  return number;
 }
 
 function required(value: string | undefined, name: string): string {
