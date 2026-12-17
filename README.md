@@ -4,7 +4,59 @@
 
 Performance tests in TypeScript and [k6](https://k6.io/) for a [RealWorld](https://github.com/realworld-apps/realworld) Backend. The goal is to find how much load the Backend can take on a fixed setup, what limits it, and whether a change made it slower.
 
-This is work in progress. So far there are a smoke test, a load test, a capacity test, a [login test](#the-login-test), a [spike test](#the-spike-test), a [soak test](#the-soak-test), a [Regression check](#the-regression-check), monitoring and the [first Findings](#capacity-on-the-reference-machine), and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
+There are a smoke test, a [load test](#the-load-test), a [capacity test](#the-capacity-test), a [login test](#the-login-test), a [spike test](#the-spike-test), a [soak test](#the-soak-test), a [Regression check](#the-regression-check) and [monitoring](#monitoring). The [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what they were built for.
+
+## Results
+
+**The Backend meets every Target up to 28 Journeys per second, about 109 requests per second.** At 30, PostgreSQL's single core runs out, every request queues, and responses of every kind take nearly 3 seconds. Three separate runs of the capacity test agree. The chart shows the first, as the p95 of article lists, the slowest request group, against their Target of 400 ms:
+
+```mermaid
+xychart-beta
+    title "Article lists, p95 (ms), at each Step of the capacity test"
+    x-axis "Arrival Rate (Journeys/s)" [18, 20, 22, 24, 26, 28, 30]
+    y-axis "p95 (ms)" 0 --> 3000
+    line [71.26, 73.67, 81.33, 83.79, 102.18, 114.86, 2879.81]
+    line [400, 400, 400, 400, 400, 400, 400]
+```
+
+The rising line is the measured p95, and the flat one the Target. Up to 28 Journeys per second, response times grow slowly and stay far within the Target. The first Step above it misses by a factor of 7.
+
+| Test                                                | Result on the reference machine                                                                                                                   | Targets                                                                      |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| [Capacity test](#capacity-on-the-reference-machine) | Capacity is 28 Journeys/s. PostgreSQL's core is what runs out                                                                                     | Met up to 28, all missed at 30                                               |
+| [Load test](#capacity-on-the-reference-machine)     | At Normal Load, 14 Journeys/s for 10 minutes: p95 72.6 ms for article lists, 20.3 ms for simple reads, 19.9 ms for writes                         | Met                                                                          |
+| [Login test](#logins-on-the-reference-machine)      | 12 logins/s. Each costs about 0.2 s of a CPU on purpose, to slow down password guessing                                                           | Met up to 12, missed at 14                                                   |
+| [Spike test](#spikes-on-the-reference-machine)      | After a minute at 3 times Normal Load, the Backend met every Target again within 10 to 20 seconds                                                 | Missed during the burst, as expected, and up to 20 s after; met from then on |
+| [Soak test](#an-hour-on-the-reference-machine)      | Article lists got 22% slower in an hour, because the Workload's writers add articles. Users stayed logged in, and the Backend's memory was steady | Met, but the test fails because article lists got slower                     |
+| [Regression check](#the-regression-check)           | Repeated runs varied by up to 8.5%, so a rise above 20% is a Regression. Half the Gunicorn workers tripled the p95 of writes                      | Met by both, only the comparison caught it                                   |
+
+No request failed in any of these runs. The smoke test checks correctness, not speed, on every pull request.
+
+### Findings
+
+Each Finding is an issue with its evidence and how to repeat it:
+
+- [#25](https://github.com/tenthousandrpm/automation-performance-k6/issues/25) Article lists count the favorites of every article to show 20
+- [#26](https://github.com/tenthousandrpm/automation-performance-k6/issues/26) Article lists count their articles by joining every favorite
+- [#27](https://github.com/tenthousandrpm/automation-performance-k6/issues/27) Every request opens a new database connection
+- [#31](https://github.com/tenthousandrpm/automation-performance-k6/issues/31) Article lists get slower as articles are added, by 22% in an hour at Normal Load
+
+The first three are why PostgreSQL's core runs out first, and the fourth is how #25 and #26 get worse as the data grows. The login test's answer, 12 logins per second, isn't a Finding: it is the cost of the Backend's password hashing, which is Django's default.
+
+### How far to trust them
+
+The results hold for one setup, and only for it:
+
+- **Hardware**: an AMD Ryzen 7 7800X3D with 8 cores and 16 hardware threads, 30.5 GiB of memory, Linux kernel `7.0.0-48-generic`. k6 runs on the same machine as the Backend ([ADR 0002](docs/adr/0002-run-load-and-backend-on-one-machine.md)), so there is no network between them.
+- **CPU pinning**: 2 cores for the Backend, 1 for PostgreSQL, 2 for k6 and 3 for monitoring and the system, see [CPU pinning](#cpu-pinning).
+- **Versions**: Backend `576276fe0d2a` under Gunicorn with 4 workers, PostgreSQL 18.7, k6 2.4.0 and Docker 29.1.3. Monitoring was on.
+- **Dataset**: `3ba2059a41f0`, generated data of 1,000 users, 10,000 articles, 50,000 comments and 100,000 favorites, see [the Dataset](#the-dataset).
+
+**The results don't predict production.** A production Backend runs on other hardware, with other data, behind a network and a proxy, and with real visitors. The numbers say how this Backend behaves on this setup, what limits it first and whether a change made it slower, not how many visitors it would serve elsewhere.
+
+**The Workload is an assumption.** There is no real traffic to copy, so the share of each Journey, 70% anonymous readers, 20% logged-in readers and 10% writers, is a guess at a typical blog. Another mix would give another Capacity. **The Targets were chosen before measuring**, and they were never relaxed because the Backend missed them.
+
+The runs behind every figure are committed in [`docs/results/`](docs/results/), and the Regression check's in [`baseline/`](baseline/) and [`tools/saved-results/`](tools/saved-results/). `make judge RESULTS=docs/results/...` reports any of them again, and `make test` checks that the verdict logic decides the main outcomes from them: Capacity, the login rate, each spike run's recovery, the soak test's changes and Normal Load meeting every Target. CPU use, query times and the other evidence that comes from monitoring or PostgreSQL rather than k6 is in the Findings' issues.
 
 ## Getting started
 
@@ -36,13 +88,13 @@ Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled
 | `make login`      | Restores the Dataset, starts logins alone at a rate that rises every 30 seconds for 5 minutes, and reports the highest within the login Target |
 | `make spike`      | Restores the Dataset, jumps from Normal Load to 3 times that and back in 5 minutes, and says whether and how soon the Backend recovered        |
 | `make soak`       | Restores the Dataset, runs Normal Load for an hour (`DURATION`), and says whether the Backend got slower over time                             |
-| `make judge`      | Judges saved results again: `make judge RESULTS=results/load-....json`                                                                         |
+| `make judge`      | Judges saved results again: `make judge RESULTS=docs/results/load-2026-12-16T17-06-35Z.json`                                                   |
 | `make regression` | Restores the Dataset, runs a load test like the Baseline's, and says whether the Backend got slower, where and by how much                     |
-| `make compare`    | Compares saved load test results with the Baseline again: `make compare RESULTS=results/load-....json`                                         |
-| `make baseline`   | Replaces the Baseline with saved load test results: `make baseline RESULTS=results/load-....json`                                              |
-| `make variation`  | Shows how much repeated load tests varied: `make variation RESULTS="results/load-1.json results/load-2.json ..."`                              |
+| `make compare`    | Compares saved load test results with the Baseline again: `make compare RESULTS=tools/saved-results/unchanged-backend-checked.json`            |
+| `make baseline`   | Replaces the Baseline with saved load test results: `make baseline RESULTS=results/load-<time>.json`                                           |
+| `make variation`  | Shows how much repeated load tests varied: `make variation RESULTS="tools/saved-results/unchanged-backend-[1-5].json"`                         |
 | `make queries`    | Shows the database queries that took the most time since the last restore                                                                      |
-| `make test`       | Tests the verdict logic on saved results, without Docker                                                                                       |
+| `make test`       | Tests the verdict logic on saved results, and the README's main figures on the published ones, without Docker                                  |
 | `make lint`       | Checks lint rules, formatting and types                                                                                                        |
 | `make format`     | Fixes lint problems and formats the code                                                                                                       |
 
@@ -92,6 +144,17 @@ Users are called `user-1` to `user-1000`. They log in as `user-1@example.com` an
 | Targets     | `src/targets.ts`        | The Targets per request group, for k6's thresholds and the verdict                         |
 | Test types  | `src/tests/`            | Combine Journeys with a load shape, and decide when a run fails                            |
 | Verdict     | `tools/`                | Saves a run's results and decides its outcome, in Node without k6 or Docker                |
+
+Each `make` command for a test type starts the Backend, restores the Dataset, and hands over to [`tools/cli.ts`](tools/cli.ts), which runs that test type's script from `src/tests/` in k6, saves the results and passes them to the verdict. k6 measures, and the verdict decides: k6's thresholds only show the Targets.
+
+The terms, such as Journey, Arrival Rate, Capacity and Finding, are defined in [`GLOSSARY.md`](GLOSSARY.md). The main decisions and why they were made are in [`docs/adr/`](docs/adr/):
+
+- [0001](docs/adr/0001-seed-the-database-directly.md): seed the Dataset straight into PostgreSQL, not through the API
+- [0002](docs/adr/0002-run-load-and-backend-on-one-machine.md): run k6 and the Backend on one machine, on separate cores
+- [0003](docs/adr/0003-run-each-capacity-step-in-its-own-k6-run.md): run each capacity Step in its own k6 run
+- [0004](docs/adr/0004-compare-one-run-with-the-baseline-by-a-fixed-share.md): compare one run with the Baseline by a fixed share
+- [0005](docs/adr/0005-run-the-login-tests-steps-in-one-k6-run.md): run the login test's Steps in one k6 run
+- [0006](docs/adr/0006-judge-the-spike-tests-recovery-in-windows-of-one-k6-run.md): judge the spike test's recovery in windows of one k6 run
 
 The smoke test checks correctness, not speed. One failed check fails the run. It runs every Journey at one Journey per second for a minute. `make smoke DURATION=6m` runs it for longer, which also shows that token renewal works, because tokens last only 5 minutes.
 
@@ -169,7 +232,7 @@ Each of these except the first fails `make capacity`. The results are saved afte
 
 ### Capacity on the reference machine
 
-**Capacity is 28 Journeys per second**, about 109 requests per second, on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Three separate runs of `make capacity FIRST_RATE=18 RATE_INCREASE=2 MAX_RATE=40` agree, with monitoring on, nothing else heavy running and the `automation-api-pytest` containers stopped:
+**Capacity is 28 Journeys per second**, about 109 requests per second, on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Three separate runs of `make capacity FIRST_RATE=18 RATE_INCREASE=2 MAX_RATE=40` agree ([1](docs/results/capacity-2026-12-16T16-05-47Z.json), [2](docs/results/capacity-2026-12-16T16-22-08Z.json), [3](docs/results/capacity-2026-12-16T16-38-30Z.json)), with monitoring on, nothing else heavy running and the `automation-api-pytest` containers stopped:
 
 | Run | p95 at 28 Journeys/s: article-list, simple-read, write | First Step that missed |
 | --- | ------------------------------------------------------ | ---------------------- |
@@ -179,7 +242,7 @@ Each of these except the first fails `make capacity`. The results are saved afte
 
 The runs differ by up to 11% in p95 at 28 Journeys per second (simple-read: 36.1 to 40.1 ms), and in how many Journeys k6 couldn't start at 30: 116, 107 and 54. No request failed in any Step.
 
-Normal Load is therefore 14 Journeys per second, and the load test met every Target there: p95 72.6 ms for article lists, 20.3 ms for simple reads and 19.9 ms for writes, with no failures.
+Normal Load is therefore 14 Journeys per second, and [the load test](docs/results/load-2026-12-16T17-06-35Z.json) met every Target there: p95 72.6 ms for article lists, 20.3 ms for simple reads and 19.9 ms for writes, with no failures.
 
 What runs out first is PostgreSQL's single core, between 28 and 30 Journeys per second, while the Backend uses about a quarter of its CPUs. Then Gunicorn's workers all wait on it, and every request queues behind them, which is why all groups miss their Targets at once. The Findings, each with its evidence:
 
@@ -211,7 +274,7 @@ All the Steps run in one k6 run, one after another ([ADR 0005](docs/adr/0005-run
 
 ### Logins on the reference machine
 
-**The Backend handles 12 logins per second within the login Target** on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Four runs of `make login` agree. Monitoring was on, nothing else heavy was running and the `automation-api-pytest` containers were stopped:
+**The Backend handles 12 logins per second within the login Target** on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Four runs of `make login` agree ([1](docs/results/login-2026-12-16T23-02-46Z.json), [2](docs/results/login-2026-12-16T23-08-21Z.json), [3](docs/results/login-2026-12-16T23-14-12Z.json), [4](docs/results/login-2026-12-16T23-19-21Z.json)). Monitoring was on, nothing else heavy was running and the `automation-api-pytest` containers were stopped:
 
 | Run | p95, p99 at 12 logins/s | p95, p99 at 14 logins/s |
 | --- | ----------------------- | ----------------------- |
@@ -222,7 +285,7 @@ All the Steps run in one k6 run, one after another ([ADR 0005](docs/adr/0005-run
 
 No login failed in any Step. Up to 12 logins per second, a login takes little more than hashing its password, 0.2 to 0.3 seconds. At 14, logins arrive faster than the Backend can hash them, so they queue and take about 2.5 seconds. From 16 on, the Backend is slow enough to keep all of a Step's VUs busy, and k6 can't start every login on time. That counts as a missed Target, not as k6 failing to keep up.
 
-What runs out is the Backend's CPUs. In the first run, during the Step at 14 logins per second, the Backend used about 3.9 of its 4 CPUs, PostgreSQL 0.06 of a CPU and k6 0.01. In each run, all of the database's queries together took about 0.7 seconds, for about 2,900 logins.
+What runs out is the Backend's CPUs. In the first run, during the Step at 14 logins per second, the Backend used about 3.9 of its 4 CPUs, PostgreSQL 0.06 of a CPU and k6 0.01. In each run, all of the database's queries together took about 0.7 seconds, for about 2,850 logins.
 
 This isn't a Finding. The cost of a login is Django's deliberate defence against password guessing, and the Backend uses Django's default. It only matters if many visitors log in at once, which the Workload doesn't assume: its users renew their tokens instead of logging in again.
 
@@ -247,7 +310,7 @@ Missing the Targets during the burst is expected at 3 times Normal Load, above C
 
 ### Spikes on the reference machine
 
-**The Backend recovers within 10 to 20 seconds of a burst at 3 times Normal Load**, on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Three runs of `make spike`, with monitoring on, nothing else heavy running and the `automation-api-pytest` containers stopped:
+**The Backend recovers within 10 to 20 seconds of a burst at 3 times Normal Load**, on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Three runs of `make spike` ([1](docs/results/spike-2026-12-17T00-56-37Z.json), [2](docs/results/spike-2026-12-17T01-06-22Z.json), [3](docs/results/spike-2026-12-17T02-19-34Z.json)), with monitoring on, nothing else heavy running and the `automation-api-pytest` containers stopped:
 
 | Run | Burst: Journeys/s started of 42, dropped | Burst p95: article-list, simple-read, write | Recovered after |
 | --- | ---------------------------------------- | ------------------------------------------- | --------------- |
@@ -275,7 +338,7 @@ The whole run is judged against the Targets like a load test. Then its first and
 
 ### An hour on the reference machine
 
-**Article lists got 22% slower in an hour**, so the soak test fails on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`, at 14 Journeys per second with monitoring on. Every Target was met over the whole hour, with no failed request and no dropped Journey, and users stayed logged in: 838 token renewals, no failed one and no refused token. The first 10 minutes against the last 10:
+**Article lists got 22% slower in an hour**, so the soak test fails on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`, at 14 Journeys per second with monitoring on ([results](docs/results/soak-2026-12-17T02-06-39Z.json)). Every Target was met over the whole hour, with no failed request and no dropped Journey, and users stayed logged in: 838 token renewals, no failed one and no refused token. The first 10 minutes against the last 10:
 
 | Request group | p95 start, end     | p99 start, end     | Change, p95 and p99 |
 | ------------- | ------------------ | ------------------ | ------------------- |
@@ -360,5 +423,3 @@ PostgreSQL always collects statistics on its queries with `pg_stat_statements`, 
 ## Checks
 
 Every pull request and every push to `main` runs `make lint`, `make test` and `make smoke` in [GitHub Actions](.github/workflows/checks.yml). CI never judges speed, because shared runners vary too much.
-
-The terms are defined in [`GLOSSARY.md`](GLOSSARY.md), and the main decisions are in [`docs/adr/`](docs/adr/).

@@ -1,0 +1,933 @@
+{
+  "test": "spike",
+  "finishedAt": "2026-12-17T02:19:34.244Z",
+  "workload": {
+    "anonymousReader": 0.7,
+    "loggedInReader": 0.2,
+    "writer": 0.1
+  },
+  "setup": {
+    "hardware": {
+      "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+      "cores": 8,
+      "threads": 16,
+      "memoryGiB": 30.5,
+      "kernel": "7.0.0-48-generic"
+    },
+    "cpuPinning": {
+      "backend": "1,2,9,10",
+      "db": "3,11",
+      "k6": "4,5,12,13",
+      "monitoring": "0,6,7,8,14,15"
+    },
+    "monitoring": true,
+    "gunicornWorkers": 4,
+    "versions": {
+      "repository": "487bbf30a9c9-dirty",
+      "backend": "576276fe0d2a",
+      "k6": "grafana/k6:2.4.0",
+      "postgres": "postgres:18.7",
+      "docker": "29.1.3"
+    },
+    "dataset": "3ba2059a41f0"
+  },
+  "plan": {
+    "normalLoad": 14,
+    "burstFactor": 3,
+    "phaseSeconds": {
+      "before": 60,
+      "burst": 60,
+      "after": 180
+    },
+    "windowSeconds": 10
+  },
+  "phases": {
+    "before": {
+      "arrivalRate": 14,
+      "durationSeconds": 60,
+      "measured": {
+        "journeys": 842,
+        "journeysPerSecond": 14.03,
+        "droppedJourneys": 0,
+        "virtualUsers": 140,
+        "mostBusyVirtualUsers": 140,
+        "requests": 3284,
+        "requestsPerSecond": 54.73,
+        "logins": 0,
+        "tokenRenewals": 0,
+        "journeyResults": {
+          "anonymousReader": {
+            "arrivalRate": 9.8,
+            "virtualUsers": 98,
+            "droppedJourneys": 0,
+            "p99Seconds": 0.12
+          },
+          "loggedInReader": {
+            "arrivalRate": 2.8,
+            "virtualUsers": 28,
+            "droppedJourneys": 0,
+            "p99Seconds": 0.09
+          },
+          "writer": {
+            "arrivalRate": 1.4,
+            "virtualUsers": 14,
+            "droppedJourneys": 0,
+            "p99Seconds": 0.05
+          }
+        },
+        "groups": {
+          "article-list": {
+            "requests": 758,
+            "failures": 0,
+            "p95": 67.7,
+            "p99": 69.97
+          },
+          "simple-read": {
+            "requests": 1936,
+            "failures": 0,
+            "p95": 22.14,
+            "p99": 39.67
+          },
+          "write": {
+            "requests": 590,
+            "failures": 0,
+            "p95": 19.26,
+            "p99": 21.32
+          }
+        }
+      }
+    },
+    "burst": {
+      "arrivalRate": 42,
+      "durationSeconds": 60,
+      "measured": {
+        "journeys": 2071,
+        "journeysPerSecond": 34.52,
+        "droppedJourneys": 451,
+        "virtualUsers": 420,
+        "mostBusyVirtualUsers": 420,
+        "requests": 8039,
+        "requestsPerSecond": 133.98,
+        "logins": 0,
+        "tokenRenewals": 0,
+        "journeyResults": {
+          "anonymousReader": {
+            "arrivalRate": 29.4,
+            "virtualUsers": 294,
+            "droppedJourneys": 344,
+            "p99Seconds": 13.8
+          },
+          "loggedInReader": {
+            "arrivalRate": 8.4,
+            "virtualUsers": 84,
+            "droppedJourneys": 98,
+            "p99Seconds": 13.75
+          },
+          "writer": {
+            "arrivalRate": 4.2,
+            "virtualUsers": 42,
+            "droppedJourneys": 9,
+            "p99Seconds": 10.87
+          }
+        },
+        "groups": {
+          "article-list": {
+            "requests": 1827,
+            "failures": 0,
+            "p95": 4079.77,
+            "p99": 4154.62
+          },
+          "simple-read": {
+            "requests": 4667,
+            "failures": 0,
+            "p95": 3990.21,
+            "p99": 4074.33
+          },
+          "write": {
+            "requests": 1545,
+            "failures": 0,
+            "p95": 3990.89,
+            "p99": 4082.6
+          }
+        }
+      }
+    },
+    "after": {
+      "arrivalRate": 14,
+      "durationSeconds": 180,
+      "measured": {
+        "journeys": 2522,
+        "journeysPerSecond": 14.01,
+        "droppedJourneys": 0,
+        "virtualUsers": 140,
+        "mostBusyVirtualUsers": 140,
+        "requests": 9878,
+        "requestsPerSecond": 54.88,
+        "logins": 0,
+        "tokenRenewals": 42,
+        "journeyResults": {
+          "anonymousReader": {
+            "arrivalRate": 9.8,
+            "virtualUsers": 98,
+            "droppedJourneys": 0,
+            "p99Seconds": 7.57
+          },
+          "loggedInReader": {
+            "arrivalRate": 2.8,
+            "virtualUsers": 28,
+            "droppedJourneys": 0,
+            "p99Seconds": 7.53
+          },
+          "writer": {
+            "arrivalRate": 1.4,
+            "virtualUsers": 14,
+            "droppedJourneys": 0,
+            "p99Seconds": 6.53
+          }
+        },
+        "groups": {
+          "article-list": {
+            "requests": 2270,
+            "failures": 0,
+            "p95": 819.12,
+            "p99": 3089.7
+          },
+          "simple-read": {
+            "requests": 5800,
+            "failures": 0,
+            "p95": 279.71,
+            "p99": 1620.58
+          },
+          "write": {
+            "requests": 1766,
+            "failures": 0,
+            "p95": 253.62,
+            "p99": 1635.55
+          }
+        }
+      }
+    }
+  },
+  "windows": [
+    {
+      "startSeconds": 0,
+      "phase": "before",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 67.67,
+          "p99": 69.79
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 20.36,
+          "p99": 39.57
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.39,
+          "p99": 21.22
+        }
+      }
+    },
+    {
+      "startSeconds": 10,
+      "phase": "before",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 66.59,
+          "p99": 68.02
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 27.26,
+          "p99": 44.68
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 20.21,
+          "p99": 21.36
+        }
+      }
+    },
+    {
+      "startSeconds": 20,
+      "phase": "before",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 66.72,
+          "p99": 69.57
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 26.44,
+          "p99": 38.98
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.17,
+          "p99": 20.43
+        }
+      }
+    },
+    {
+      "startSeconds": 30,
+      "phase": "before",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 67.85,
+          "p99": 69.95
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 19.24,
+          "p99": 31.29
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.8,
+          "p99": 20.35
+        }
+      }
+    },
+    {
+      "startSeconds": 40,
+      "phase": "before",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 67.83,
+          "p99": 69.9
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 19.08,
+          "p99": 32.25
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.71,
+          "p99": 20.97
+        }
+      }
+    },
+    {
+      "startSeconds": 50,
+      "phase": "before",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 68.46,
+          "p99": 69.65
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 19.85,
+          "p99": 33.93
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.82,
+          "p99": 21.01
+        }
+      }
+    },
+    {
+      "startSeconds": 60,
+      "phase": "burst",
+      "groups": {
+        "article-list": {
+          "requests": 380,
+          "failures": 0,
+          "p95": 2205.18,
+          "p99": 2300.67
+        },
+        "simple-read": {
+          "requests": 970,
+          "failures": 0,
+          "p95": 3478.24,
+          "p99": 3948.52
+        },
+        "write": {
+          "requests": 296,
+          "failures": 0,
+          "p95": 3381.41,
+          "p99": 3937.42
+        }
+      }
+    },
+    {
+      "startSeconds": 70,
+      "phase": "burst",
+      "groups": {
+        "article-list": {
+          "requests": 333,
+          "failures": 0,
+          "p95": 4023.97,
+          "p99": 4076.4
+        },
+        "simple-read": {
+          "requests": 851,
+          "failures": 0,
+          "p95": 3920.42,
+          "p99": 3986.63
+        },
+        "write": {
+          "requests": 274,
+          "failures": 0,
+          "p95": 3921.55,
+          "p99": 3984.67
+        }
+      }
+    },
+    {
+      "startSeconds": 80,
+      "phase": "burst",
+      "groups": {
+        "article-list": {
+          "requests": 291,
+          "failures": 0,
+          "p95": 3896.17,
+          "p99": 3941
+        },
+        "simple-read": {
+          "requests": 743,
+          "failures": 0,
+          "p95": 4027.03,
+          "p99": 4058.36
+        },
+        "write": {
+          "requests": 253,
+          "failures": 0,
+          "p95": 4014.06,
+          "p99": 4063.18
+        }
+      }
+    },
+    {
+      "startSeconds": 90,
+      "phase": "burst",
+      "groups": {
+        "article-list": {
+          "requests": 253,
+          "failures": 0,
+          "p95": 4103.29,
+          "p99": 4135
+        },
+        "simple-read": {
+          "requests": 647,
+          "failures": 0,
+          "p95": 4007.53,
+          "p99": 4083.24
+        },
+        "write": {
+          "requests": 225,
+          "failures": 0,
+          "p95": 4041.84,
+          "p99": 4091.5
+        }
+      }
+    },
+    {
+      "startSeconds": 100,
+      "phase": "burst",
+      "groups": {
+        "article-list": {
+          "requests": 260,
+          "failures": 0,
+          "p95": 4147.39,
+          "p99": 4189.44
+        },
+        "simple-read": {
+          "requests": 666,
+          "failures": 0,
+          "p95": 4034.69,
+          "p99": 4088.85
+        },
+        "write": {
+          "requests": 228,
+          "failures": 0,
+          "p95": 4048.19,
+          "p99": 4093.75
+        }
+      }
+    },
+    {
+      "startSeconds": 110,
+      "phase": "burst",
+      "groups": {
+        "article-list": {
+          "requests": 311,
+          "failures": 0,
+          "p95": 4133.62,
+          "p99": 4181.66
+        },
+        "simple-read": {
+          "requests": 793,
+          "failures": 0,
+          "p95": 4039.47,
+          "p99": 4077.47
+        },
+        "write": {
+          "requests": 266,
+          "failures": 0,
+          "p95": 4040.54,
+          "p99": 4095.39
+        }
+      }
+    },
+    {
+      "startSeconds": 120,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 127,
+          "failures": 0,
+          "p95": 3696.47,
+          "p99": 3841.51
+        },
+        "simple-read": {
+          "requests": 323,
+          "failures": 0,
+          "p95": 2080.59,
+          "p99": 2219.91
+        },
+        "write": {
+          "requests": 103,
+          "failures": 0,
+          "p95": 2540.65,
+          "p99": 3765.08
+        }
+      }
+    },
+    {
+      "startSeconds": 130,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 273.15,
+          "p99": 414.05
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 81.89,
+          "p99": 163.84
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 86.89,
+          "p99": 170.63
+        }
+      }
+    },
+    {
+      "startSeconds": 140,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 71.41,
+          "p99": 72.94
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 19.42,
+          "p99": 39.7
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.59,
+          "p99": 20.88
+        }
+      }
+    },
+    {
+      "startSeconds": 150,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 71.06,
+          "p99": 74.76
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 19.28,
+          "p99": 38.96
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 19.77,
+          "p99": 20.92
+        }
+      }
+    },
+    {
+      "startSeconds": 160,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 72.03,
+          "p99": 77.49
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 25.67,
+          "p99": 39.72
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.64,
+          "p99": 21.62
+        }
+      }
+    },
+    {
+      "startSeconds": 170,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 70.77,
+          "p99": 73.46
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 25.09,
+          "p99": 45.67
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.76,
+          "p99": 21.16
+        }
+      }
+    },
+    {
+      "startSeconds": 180,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 69.59,
+          "p99": 73.37
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 21.66,
+          "p99": 39.98
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.45,
+          "p99": 21.18
+        }
+      }
+    },
+    {
+      "startSeconds": 190,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 71.84,
+          "p99": 73.97
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 21.59,
+          "p99": 50.05
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 19.79,
+          "p99": 20.51
+        }
+      }
+    },
+    {
+      "startSeconds": 200,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 70.36,
+          "p99": 73.49
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 19.93,
+          "p99": 40.75
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 19.59,
+          "p99": 21.21
+        }
+      }
+    },
+    {
+      "startSeconds": 210,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 71.34,
+          "p99": 73.4
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 24.68,
+          "p99": 40.83
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 19.97,
+          "p99": 21.01
+        }
+      }
+    },
+    {
+      "startSeconds": 220,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 71.83,
+          "p99": 74.85
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 29.67,
+          "p99": 43.74
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.6,
+          "p99": 20.96
+        }
+      }
+    },
+    {
+      "startSeconds": 230,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 72.15,
+          "p99": 74.92
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 18.25,
+          "p99": 33.28
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 19.82,
+          "p99": 21.21
+        }
+      }
+    },
+    {
+      "startSeconds": 240,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 72.31,
+          "p99": 75.55
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 20.64,
+          "p99": 31.33
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 19.62,
+          "p99": 20.72
+        }
+      }
+    },
+    {
+      "startSeconds": 250,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 72.89,
+          "p99": 73.98
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 19.19,
+          "p99": 34.58
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.91,
+          "p99": 23
+        }
+      }
+    },
+    {
+      "startSeconds": 260,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 71.78,
+          "p99": 74.05
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 20.44,
+          "p99": 37.96
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 21.56,
+          "p99": 22.71
+        }
+      }
+    },
+    {
+      "startSeconds": 270,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 73.17,
+          "p99": 75.96
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 19.69,
+          "p99": 40.53
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.93,
+          "p99": 20.65
+        }
+      }
+    },
+    {
+      "startSeconds": 280,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 73.47,
+          "p99": 75.54
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 25.34,
+          "p99": 40.91
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.02,
+          "p99": 21.86
+        }
+      }
+    },
+    {
+      "startSeconds": 290,
+      "phase": "after",
+      "groups": {
+        "article-list": {
+          "requests": 126,
+          "failures": 0,
+          "p95": 74.07,
+          "p99": 76.72
+        },
+        "simple-read": {
+          "requests": 322,
+          "failures": 0,
+          "p95": 16.69,
+          "p99": 38.15
+        },
+        "write": {
+          "requests": 98,
+          "failures": 0,
+          "p95": 18.51,
+          "p99": 21.05
+        }
+      }
+    }
+  ]
+}
