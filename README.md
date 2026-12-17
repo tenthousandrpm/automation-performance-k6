@@ -49,14 +49,14 @@ The results hold for one setup, and only for it:
 
 - **Hardware**: an AMD Ryzen 7 7800X3D with 8 cores and 16 hardware threads, 30.5 GiB of memory, Linux kernel `7.0.0-48-generic`. k6 runs on the same machine as the Backend ([ADR 0002](docs/adr/0002-run-load-and-backend-on-one-machine.md)), so there is no network between them.
 - **CPU pinning**: 2 cores for the Backend, 1 for PostgreSQL, 2 for k6 and 3 for monitoring and the system, see [CPU pinning](#cpu-pinning).
-- **Versions**: Backend `576276fe0d2a` under Gunicorn with 4 workers (recorded in the results from the login test on, and the default before), PostgreSQL 18.7, k6 2.4.0 and Docker 29.1.3. Monitoring was on.
+- **Versions**: Backend `576276fe0d2a` under Gunicorn with 4 workers (the capacity and load test results don't record the number, but it was already fixed at 4), PostgreSQL 18.7, k6 2.4.0 and Docker 29.1.3. Monitoring was on.
 - **Dataset**: `3ba2059a41f0`, generated data of 1,000 users, 10,000 articles, 50,000 comments and 100,000 favorites, see [the Dataset](#the-dataset).
 
 **The results don't predict production.** A production Backend runs on other hardware, with other data, behind a network and a proxy, and with real visitors. The numbers say how this Backend behaves on this setup, what limits it first and whether a change made it slower, not how many visitors it would serve elsewhere.
 
 **The Workload is an assumption.** There is no real traffic to copy, so the share of each Journey, 70% anonymous readers, 20% logged-in readers and 10% writers, is a guess at a typical blog. Another mix would give another Capacity. **The Targets were chosen before measuring**, and they were never relaxed because the Backend missed them.
 
-The runs behind every figure are committed in [`docs/results/`](docs/results/), and the Regression check's in [`baseline/`](baseline/) and [`tools/saved-results/`](tools/saved-results/). `make judge RESULTS=docs/results/...` reports any of them again, and `make test` checks that the verdict logic decides the main outcomes from them: Capacity, the login rate, each spike run's recovery, the soak test's changes, and the load test at Normal Load meeting every Target with the p95s above. CPU use, query times and other figures that come from monitoring or PostgreSQL rather than k6 were read during those runs and aren't in the saved results. Those behind a Finding are in its issue, with how to repeat them.
+The runs behind these results are committed in [`docs/results/`](docs/results/), and the Regression check's in [`baseline/`](baseline/) and [`tools/saved-results/`](tools/saved-results/). Next to each run in `docs/results/` are the database queries that took the most time (`-queries.csv`) and how many CPUs each container used, every 15 seconds during the run, from Prometheus (`-cpu.csv`). `make judge RESULTS=docs/results/...` reports any of the runs again, and `make test` checks the main figures against them: Capacity, the login rate, each spike run's recovery, the soak test's changes, and that the load test at Normal Load met every Target with the p95s above. A few supporting figures were measured separately and aren't saved, such as the time to restore the Dataset and the load on the soak test's grown database. Those behind a Finding are in its issue, with how to repeat them.
 
 ## Getting started
 
@@ -117,7 +117,7 @@ k6 and the Backend share one machine ([ADR 0002](docs/adr/0002-run-load-and-back
 
 The system itself isn't pinned, so it may also use the other cores. Machines with fewer cores, or that number their hardware threads differently, set `BACKEND_CPUSET`, `DB_CPUSET`, `K6_CPUSET` and `MONITORING_CPUSET` in `.env` (see `lscpu --extended`). An empty value leaves a container unpinned, as CI does. `make up` refuses a pinning that gives a CPU to two containers, or splits a core's hardware threads between them. `make monitor`, and `make up` while monitoring runs, also check monitoring's, so `MONITORING_CPUSET` only matters if you use it. Results measured with another pinning aren't comparable.
 
-The pinning was reviewed after the first capacity runs, and is fixed from here on. PostgreSQL's core runs out first, at about 28 Journeys per second, while the Backend uses about a quarter of its CPUs and k6 under 2% of its own. Moving a core from k6 to PostgreSQL would probably raise Capacity, though that wasn't measured, but not change what limits it, and would leave k6 less room for the spike test.
+The pinning was reviewed after the first capacity runs, and has been fixed since. PostgreSQL's core runs out first, at about 28 Journeys per second, while the Backend uses about a quarter of its CPUs and k6 under 2% of its own. Moving a core from k6 to PostgreSQL would probably raise Capacity, though that wasn't measured, but not change what limits it, and would leave k6 less room for the spike test.
 
 ## The Backend
 
@@ -232,7 +232,7 @@ Each of these except the first fails `make capacity`. The results are saved afte
 
 ### Capacity on the reference machine
 
-**Capacity is 28 Journeys per second**, about 109 requests per second, on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Three separate runs of `make capacity FIRST_RATE=18 RATE_INCREASE=2 MAX_RATE=40` agree ([1](docs/results/capacity-2026-12-16T16-05-47Z.json), [2](docs/results/capacity-2026-12-16T16-22-08Z.json), [3](docs/results/capacity-2026-12-16T16-38-30Z.json)), with monitoring on, nothing else heavy running and the `automation-api-pytest` containers stopped:
+**Capacity is 28 Journeys per second**, about 109 requests per second, on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Three separate runs of `make capacity FIRST_RATE=18 RATE_INCREASE=2 MAX_RATE=40` agree ([1](docs/results/capacity-2026-12-16T16-05-47Z.json), [2](docs/results/capacity-2026-12-16T16-22-08Z.json), [3](docs/results/capacity-2026-12-16T16-38-30Z.json)), with monitoring on, nothing else heavy running and the containers of a separate API test project stopped:
 
 | Run | p95 at 28 Journeys/s: article-list, simple-read, write | First Step that missed |
 | --- | ------------------------------------------------------ | ---------------------- |
@@ -274,7 +274,7 @@ All the Steps run in one k6 run, one after another ([ADR 0005](docs/adr/0005-run
 
 ### Logins on the reference machine
 
-**The Backend handles 12 logins per second within the login Target** on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Four runs of `make login` agree ([1](docs/results/login-2026-12-16T23-02-46Z.json), [2](docs/results/login-2026-12-16T23-08-21Z.json), [3](docs/results/login-2026-12-16T23-14-12Z.json), [4](docs/results/login-2026-12-16T23-19-21Z.json)). Monitoring was on, nothing else heavy was running and the `automation-api-pytest` containers were stopped:
+**The Backend handles 12 logins per second within the login Target** on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Four runs of `make login` agree ([1](docs/results/login-2026-12-16T23-02-46Z.json), [2](docs/results/login-2026-12-16T23-08-21Z.json), [3](docs/results/login-2026-12-16T23-14-12Z.json), [4](docs/results/login-2026-12-16T23-19-21Z.json)). Monitoring was on, nothing else heavy was running and the containers of a separate API test project were stopped:
 
 | Run | p95, p99 at 12 logins/s | p95, p99 at 14 logins/s |
 | --- | ----------------------- | ----------------------- |
@@ -285,7 +285,7 @@ All the Steps run in one k6 run, one after another ([ADR 0005](docs/adr/0005-run
 
 No login failed in any Step. Up to 12 logins per second, a login takes little more than hashing its password, 0.2 to 0.3 seconds. At 14, logins arrive faster than the Backend can hash them, so they queue and take about 2.5 seconds. From 16 on, the Backend is slow enough to keep all of a Step's VUs busy, and k6 can't start every login on time. That counts as a missed Target, not as k6 failing to keep up.
 
-What runs out is the Backend's CPUs. In the first run, during the Step at 14 logins per second, the Backend used about 3.9 of its 4 CPUs, PostgreSQL 0.06 of a CPU and k6 0.01. In each run, all of the database's queries together took about 0.7 seconds, for about 2,850 logins.
+What runs out is the Backend's CPUs. In [the first run](docs/results/login-2026-12-16T23-02-46Z-cpu.csv), during the Step at 14 logins per second, the Backend used about 3.9 of its 4 CPUs, PostgreSQL 0.06 of a CPU and k6 0.01. In each run, all of the database's queries together took about 0.7 seconds, for about 2,850 logins.
 
 This isn't a Finding. The cost of a login is Django's deliberate defence against password guessing, and the Backend uses Django's default. It only matters if many visitors log in at once, which the Workload doesn't assume: its users renew their tokens instead of logging in again.
 
@@ -310,7 +310,7 @@ Missing the Targets during the burst is expected at 3 times Normal Load, above C
 
 ### Spikes on the reference machine
 
-**The Backend recovers within 10 to 20 seconds of a burst at 3 times Normal Load**, on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Three runs of `make spike` ([1](docs/results/spike-2026-12-17T00-56-37Z.json), [2](docs/results/spike-2026-12-17T01-06-22Z.json), [3](docs/results/spike-2026-12-17T02-19-34Z.json)), with monitoring on, nothing else heavy running and the `automation-api-pytest` containers stopped:
+**The Backend recovers within 10 to 20 seconds of a burst at 3 times Normal Load**, on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Three runs of `make spike` ([1](docs/results/spike-2026-12-17T00-56-37Z.json), [2](docs/results/spike-2026-12-17T01-06-22Z.json), [3](docs/results/spike-2026-12-17T02-19-34Z.json)), with monitoring on, nothing else heavy running and the containers of a separate API test project stopped:
 
 | Run | Burst: Journeys/s started of 42, dropped | Burst p95: article-list, simple-read, write | Recovered after |
 | --- | ---------------------------------------- | ------------------------------------------- | --------------- |
@@ -318,11 +318,11 @@ Missing the Targets during the burst is expected at 3 times Normal Load, above C
 | 2   | 33.7, 498                                | 4295.1 ms, 4197.9 ms, 4200.8 ms             | 20 s            |
 | 3   | 34.5, 451                                | 4079.8 ms, 3990.2 ms, 3990.9 ms             | 10 s            |
 
-42 Journeys per second is far above Capacity, 28. During the burst of run 2 PostgreSQL's core ran out, at 1.9 of its 2 hardware threads, while the Backend used 1 of its 4 CPUs and k6 0.07. Every Journey's VUs were busy, so about 450 to 500 Journeys couldn't start on time, which counts against the Backend, not k6. No request failed in any run.
+42 Journeys per second is far above Capacity, 28. During [the burst of run 2](docs/results/spike-2026-12-17T01-06-22Z-cpu.csv) PostgreSQL's core ran out, at 1.9 of its 2 hardware threads, while the Backend used 1 of its 4 CPUs and k6 0.07. Every Journey's VUs were busy, so about 450 to 500 Journeys couldn't start on time, which counts against the Backend, not k6. No request failed in any run.
 
 In the first 10 seconds after the burst, responses were still slow while the queue drained: article lists took about 3.8 s at p95. In the next 10 seconds they were back near the Target, at 399.9, 481.6 and 273.2 ms p95 in the three runs, which is why one run counted 20 seconds. From 20 seconds after the burst every window was about as fast as before it: 70 to 76 ms p95 for article lists, against 67 to 71 ms. The Backend kept no lasting harm from the burst, so it isn't a Finding: what runs out during it is the limit the capacity test already found.
 
-Run 1 is the saved example the verdict is tested on, [`tools/saved-results/spike-recovered-after-ten-seconds.json`](tools/saved-results/spike-recovered-after-ten-seconds.json). It ran before the code was committed, and run 3 while this section was being written, so their results name the repository version as `-dirty`. The k6 scripts that measured them were the same in all three.
+Run 1 is the saved example the verdict is tested on, [`tools/saved-results/spike-recovered-after-ten-seconds.json`](tools/saved-results/spike-recovered-after-ten-seconds.json). It ran before the code was committed, and run 3 before this section was, so their results name the repository version as `-dirty`. The k6 scripts were tidied up between runs 2 and 3, without changing the load.
 
 ## The soak test
 
@@ -386,7 +386,7 @@ Before choosing how much slower counts as a Regression, the load test ran 5 time
 
 From the fastest run to the slowest, a percentile rose by at most 8.5% (simple-read p95), and by 4.8% to 5.9% for the others. `make variation` works this out from saved results. The Baseline may be any of these runs and a later run any other, so the allowed increase must be above the largest difference between two of them.
 
-**The allowed increase is 20%**, more than twice that. Five runs show only part of the variation: the capacity runs, on another day and at twice the load, differed by up to 11%. A Backend a fifth slower is still caught, which on article lists is about 15 ms. Each of the 5 runs passes the check against each other, and [`tools/regression.test.ts`](tools/regression.test.ts) tests that on the saved runs, together with the two checks below. Why one run against one Baseline, with a fixed share, is in [ADR 0004](docs/adr/0004-compare-one-run-with-the-baseline-by-a-fixed-share.md). The 20% only holds for this Arrival Rate and setup.
+**The allowed increase is 20%**, more than twice that. Five runs show only part of the variation: the capacity runs, about five hours earlier and at twice the load, differed by up to 11%. A Backend a fifth slower is still caught, which on article lists is about 15 ms. Each of the 5 runs passes the check against each other, and [`tools/regression.test.ts`](tools/regression.test.ts) tests that on the saved runs, together with the two checks below. Why one run against one Baseline, with a fixed share, is in [ADR 0004](docs/adr/0004-compare-one-run-with-the-baseline-by-a-fixed-share.md). The 20% only holds for this Arrival Rate and setup.
 
 ### Proof that it catches a Regression
 

@@ -15,7 +15,7 @@ import { decideSpike } from "./spike.ts";
 import { judge } from "./verdict.ts";
 
 // The README publishes results measured on the reference machine. These tests check that its main
-// figures are what the verdict logic decides from them.
+// figures match the saved runs, and that the verdict logic decides the same outcomes from them.
 
 /** One of the runs the README publishes, committed in `docs/results/` under its saved name. */
 function published(name: string): unknown {
