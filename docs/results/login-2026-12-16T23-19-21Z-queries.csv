@@ -1,0 +1,6 @@
+calls,total_ms,mean_ms,max_ms,rows,shared_blks_hit,shared_blks_read,query
+2894,347.3,0.12,0.6,2894,270409,8,"INSERT INTO ""jwt_ninja_session"" (""id"", ""created_at"", ""updated_at"", ""expired_at"", ""ip_address"", ""user_agent"", ""location"", ""user_id"", ""data"", ""refresh_jti"", ""previous_refresh_jti"", ""rotated_at"") VALUES ($1, $2::timestamptz, $3::timestamptz, $4::timestamptz, $5::inet, $6, $7, $8, $9::jsonb, $10, $11, $12)"
+2908,217.9,0.07,0.5,2908,0,0,"SELECT set_config($1, $2, $3)"
+2894,57.8,0.02,0.1,2894,14465,5,"SELECT $2 FROM ONLY ""public"".""accounts_user"" x WHERE ""id"" OPERATOR(pg_catalog.=) $1 FOR KEY SHARE OF x"
+2898,37.8,0.01,0.0,2898,8646,48,"SELECT ""accounts_user"".""id"", ""accounts_user"".""password"", ""accounts_user"".""last_login"", ""accounts_user"".""is_superuser"", ""accounts_user"".""is_staff"", ""accounts_user"".""is_active"", ""accounts_user"".""date_joined"", ""accounts_user"".""email"", ""accounts_user"".""username"", ""accounts_user"".""bio"", ""accounts_user"".""image"" FROM ""accounts_user"" WHERE ""accounts_user"".""email"" = $1 LIMIT $2"
+10,0.3,0.03,0.1,2000,18,2,"SELECT ""articles_tag"".""id"", ""articles_tag"".""name"" FROM ""articles_tag"""
