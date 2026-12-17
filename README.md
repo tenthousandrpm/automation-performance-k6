@@ -90,7 +90,7 @@ Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled
 | `make soak`       | Restores the Dataset, runs Normal Load for an hour (`DURATION`), and says whether the Backend got slower over time                             |
 | `make judge`      | Judges saved results again: `make judge RESULTS=docs/results/load-2026-12-16T17-06-35Z.json`                                                   |
 | `make regression` | Restores the Dataset, runs a load test like the Baseline's, and says whether the Backend got slower, where and by how much                     |
-| `make compare`    | Compares saved load test results with the Baseline again: `make compare RESULTS=tools/saved-results/two-gunicorn-workers.json`                 |
+| `make compare`    | Compares saved load test results with the Baseline again: `make compare RESULTS=tools/saved-results/unchanged-backend-checked.json`            |
 | `make baseline`   | Replaces the Baseline with saved load test results: `make baseline RESULTS=results/load-<time>.json`                                           |
 | `make variation`  | Shows how much repeated load tests varied: `make variation RESULTS="tools/saved-results/unchanged-backend-*.json"`                             |
 | `make queries`    | Shows the database queries that took the most time since the last restore                                                                      |
