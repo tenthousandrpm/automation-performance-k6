@@ -9,6 +9,7 @@ DATASET := docker compose run --rm --env PYTHONPATH=/app --volume "$(CURDIR)/dat
 NORMAL_LOAD := 14
 RATE ?= $(NORMAL_LOAD)
 LOAD_DURATION = $(or $(DURATION),10m)
+SOAK_DURATION = $(or $(DURATION),1h)
 # The capacity test's Steps, in Journeys per second.
 FIRST_RATE ?= 10
 RATE_INCREASE ?= 10
@@ -25,7 +26,7 @@ ACCEPT_SETUP = $(if $(ACCEPT_DIFFERENT_SETUP),--accept-different-setup)
 MONITORING = $(shell docker compose --profile monitoring ps --quiet --status running prometheus 2>/dev/null)
 K6_OUT = $(if $(MONITORING),--out experimental-prometheus-rw)
 
-.PHONY: help setup up down monitor restore snapshot smoke load capacity login judge regression compare baseline variation queries test lint format
+.PHONY: help setup up down monitor restore snapshot smoke load capacity login spike soak judge regression compare baseline variation queries test lint format
 
 help: ## Show the available commands
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -71,6 +72,14 @@ login: up restore ## Start logins alone at a rate that rises every 30 s for 5 mi
 	@dataset=$$($(DATASET) identify) || exit $$?; \
 	npx tsx tools/cli.ts login --first-rate $(LOGIN_FIRST_RATE) --rate-increase $(LOGIN_RATE_INCREASE) \
 		--dataset "$$dataset" $(if $(K6_OUT),--monitoring)
+
+spike: up restore ## Jump from Normal Load (RATE=14) to 3 times that and back, in 5 minutes: does the Backend recover?
+	@dataset=$$($(DATASET) identify) || exit $$?; \
+	npx tsx tools/cli.ts spike --rate $(RATE) --dataset "$$dataset" $(if $(K6_OUT),--monitoring)
+
+soak: up restore ## Run Normal Load (RATE=14) for DURATION (1h): does the Backend get slower over time?
+	@dataset=$$($(DATASET) identify) || exit $$?; \
+	npx tsx tools/cli.ts soak --rate $(RATE) --duration $(SOAK_DURATION) --dataset "$$dataset" $(if $(K6_OUT),--monitoring)
 
 judge: ## Judge saved results again: make judge RESULTS=results/load-....json
 	@npx tsx tools/cli.ts judge $(RESULTS)
