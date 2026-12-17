@@ -7,6 +7,7 @@
  */
 
 import type { Scenario } from "k6/options";
+import { metricKey } from "./metric-keys.ts";
 
 export const workload = {
   anonymousReader: 0.7,
@@ -86,9 +87,9 @@ export function journeyMetrics(scenario: string): {
   duration: string;
 } {
   return {
-    started: `iterations{scenario:${scenario}}`,
-    dropped: `dropped_iterations{scenario:${scenario}}`,
-    duration: `iteration_duration{scenario:${scenario}}`,
+    started: metricKey("iterations", { scenario }),
+    dropped: metricKey("dropped_iterations", { scenario }),
+    duration: metricKey("iteration_duration", { scenario }),
   };
 }
 

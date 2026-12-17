@@ -1,10 +1,8 @@
 import { type JudgedGroup, workloadGroups } from "../src/targets.ts";
+import { measuredContainers } from "./memory.ts";
 import { allowedIncrease } from "./regression.ts";
 import type { MeasuredContainer, MemorySample, SoakResults } from "./results.ts";
 import { judge, ms, type Verdict } from "./verdict.ts";
-
-/** A soak test's outcome, and why. */
-export type SoakVerdict = Verdict;
 
 const percentiles = ["p95", "p99"] as const;
 
@@ -24,7 +22,7 @@ export interface SoakChange {
  * test, the end of the run must not be slower than its start by more than a Regression would be,
  * and users must stay logged in throughout: their tokens are renewed before they expire.
  */
-export function judgeSoak(results: SoakResults): SoakVerdict {
+export function judgeSoak(results: SoakResults): Verdict {
   const verdict = judge(results);
   if (verdict.outcome === "invalid") {
     return verdict;
@@ -95,8 +93,6 @@ export interface MemoryChange {
   increase: number;
 }
 
-const containers: readonly MeasuredContainer[] = ["backend", "db", "k6"];
-
 /**
  * How each container's memory changed from the start of the run to its end, as the average of
  * the samples taken in each. The end includes a sample taken just as the load ended. A container
@@ -112,7 +108,7 @@ export function memoryChanges({
   const inEnd = memory.filter(
     ({ seconds }) => seconds >= durationSeconds - comparedSeconds && seconds <= durationSeconds,
   );
-  return containers.flatMap((container) => {
+  return measuredContainers.flatMap((container) => {
     const start = average(inStart, container);
     const end = average(inEnd, container);
     return start === undefined || end === undefined

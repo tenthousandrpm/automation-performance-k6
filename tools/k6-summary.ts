@@ -3,11 +3,13 @@ import { authenticationMetrics } from "../src/soak.ts";
 import {
   phaseRate,
   type SpikePhase,
+  spikePhaseAt,
   spikePhaseMetrics,
   spikePhases,
   type SpikePlan,
   spikeScenarioName,
   spikeSeconds,
+  spikeWindowAt,
 } from "../src/spike.ts";
 import { groupMetrics, workloadGroups } from "../src/targets.ts";
 import {
@@ -135,10 +137,8 @@ export function spikeFromK6(
   ) {
     windows.push({
       startSeconds,
-      phase: phaseAt(plan, startSeconds),
-      groups: groupResults(metrics, {
-        window: String(Math.floor(startSeconds / plan.windowSeconds)),
-      }),
+      phase: spikePhaseAt(plan, startSeconds),
+      groups: groupResults(metrics, { window: spikeWindowAt(plan, startSeconds) }),
     });
   }
   return { phases, windows };
@@ -169,7 +169,8 @@ function phaseStep(metrics: K6Summary["metrics"], plan: SpikePlan, phase: SpikeP
       droppedJourneys: sumOf("droppedJourneys"),
       virtualUsers,
       // k6 counts busy VUs for the whole run, not per phase, so this is the most busy at any time,
-      // up to the phase's own VUs.
+      // up to the phase's own VUs. The burst's VUs make it reach them in every phase, so the check
+      // that a phase's dropped Journeys had all their VUs busy rests on each Journey's slowest 1%.
       mostBusyVirtualUsers: Math.min(virtualUsers, metrics["vus"]?.["max"] ?? 0),
       requests,
       requestsPerSecond: round(requests / durationSeconds),
@@ -179,18 +180,6 @@ function phaseStep(metrics: K6Summary["metrics"], plan: SpikePlan, phase: SpikeP
       groups: groupResults(metrics, { phase }),
     },
   };
-}
-
-/** The phase that `seconds` from the start of the load fall in. */
-function phaseAt(plan: SpikePlan, seconds: number): SpikePhase {
-  let end = 0;
-  for (const phase of spikePhases) {
-    end += plan.phaseSeconds[phase];
-    if (seconds < end) {
-      return phase;
-    }
-  }
-  return "after";
 }
 
 /** What a soak test measured besides what a load test does, from k6's summary export. */

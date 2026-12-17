@@ -3,7 +3,8 @@ import { promisify } from "node:util";
 import type { MeasuredContainer } from "./results.ts";
 
 const run = promisify(execFile);
-const containers: readonly MeasuredContainer[] = ["backend", "db", "k6"];
+/** The containers whose memory a soak test samples, in the order reports show them. */
+export const measuredContainers: readonly MeasuredContainer[] = ["backend", "db", "k6"];
 
 /** One sample of the memory each container used, at a moment in milliseconds since 1970. */
 export interface TimedMemory {
@@ -56,7 +57,7 @@ async function memoryNow(): Promise<TimedMemory> {
       .split("\n")
       .map((line) => line.split("\t"))
       .filter((fields): fields is [string, MeasuredContainer] =>
-        containers.includes(fields[1] as MeasuredContainer),
+        measuredContainers.includes(fields[1] as MeasuredContainer),
       ),
   );
   if (services.size === 0) {

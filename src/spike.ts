@@ -16,6 +16,7 @@ import { journeyMetrics, type JourneyName, workload, workloadScenarios } from ".
 
 /** The phases of the spike test, in the order they run. */
 export const spikePhases = ["before", "burst", "after"] as const;
+/** A phase of the spike test: Normal Load before the burst, the burst, or Normal Load after it. */
 export type SpikePhase = (typeof spikePhases)[number];
 
 /** The rates and lengths of the spike test's phases. */
@@ -81,6 +82,14 @@ export function spikeScenarios(plan: SpikePlan): Record<string, Scenario> {
         return [spikeScenarioName(journey, phase), phased];
       });
     }),
+  );
+}
+
+/** The phase that `seconds` from the start of the load fall in. */
+export function spikePhaseAt(plan: SpikePlan, seconds: number): SpikePhase {
+  return (
+    [...spikePhases].reverse().find((phase) => seconds >= phaseStartSeconds(plan, phase)) ??
+    "before"
   );
 }
 
