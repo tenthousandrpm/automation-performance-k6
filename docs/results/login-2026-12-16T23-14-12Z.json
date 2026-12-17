@@ -1,0 +1,187 @@
+{
+  "test": "login",
+  "finishedAt": "2026-12-16T23:14:12.124Z",
+  "setup": {
+    "hardware": {
+      "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+      "cores": 8,
+      "threads": 16,
+      "memoryGiB": 30.5,
+      "kernel": "7.0.0-48-generic"
+    },
+    "cpuPinning": {
+      "backend": "1,2,9,10",
+      "db": "3,11",
+      "k6": "4,5,12,13",
+      "monitoring": "0,6,7,8,14,15"
+    },
+    "monitoring": true,
+    "gunicornWorkers": 4,
+    "versions": {
+      "repository": "24480398584e-dirty",
+      "backend": "576276fe0d2a",
+      "k6": "grafana/k6:2.4.0",
+      "postgres": "postgres:18.7",
+      "docker": "29.1.3"
+    },
+    "dataset": "3ba2059a41f0"
+  },
+  "plan": {
+    "firstRate": 2,
+    "increase": 2,
+    "steps": 10,
+    "stepSeconds": 30
+  },
+  "steps": [
+    {
+      "loginRate": 2,
+      "durationSeconds": 30,
+      "measured": {
+        "droppedLogins": 0,
+        "virtualUsers": 10,
+        "p99Seconds": 0.23,
+        "login": {
+          "requests": 60,
+          "failures": 0,
+          "p95": 198.66,
+          "p99": 227.27
+        }
+      }
+    },
+    {
+      "loginRate": 4,
+      "durationSeconds": 30,
+      "measured": {
+        "droppedLogins": 0,
+        "virtualUsers": 20,
+        "p99Seconds": 0.19,
+        "login": {
+          "requests": 121,
+          "failures": 0,
+          "p95": 173.45,
+          "p99": 192.57
+        }
+      }
+    },
+    {
+      "loginRate": 6,
+      "durationSeconds": 30,
+      "measured": {
+        "droppedLogins": 0,
+        "virtualUsers": 30,
+        "p99Seconds": 0.21,
+        "login": {
+          "requests": 181,
+          "failures": 0,
+          "p95": 177.2,
+          "p99": 214.29
+        }
+      }
+    },
+    {
+      "loginRate": 8,
+      "durationSeconds": 30,
+      "measured": {
+        "droppedLogins": 0,
+        "virtualUsers": 40,
+        "p99Seconds": 0.28,
+        "login": {
+          "requests": 240,
+          "failures": 0,
+          "p95": 245.04,
+          "p99": 284.2
+        }
+      }
+    },
+    {
+      "loginRate": 10,
+      "durationSeconds": 30,
+      "measured": {
+        "droppedLogins": 0,
+        "virtualUsers": 50,
+        "p99Seconds": 0.3,
+        "login": {
+          "requests": 301,
+          "failures": 0,
+          "p95": 288.28,
+          "p99": 302.78
+        }
+      }
+    },
+    {
+      "loginRate": 12,
+      "durationSeconds": 30,
+      "measured": {
+        "droppedLogins": 0,
+        "virtualUsers": 60,
+        "p99Seconds": 0.31,
+        "login": {
+          "requests": 361,
+          "failures": 0,
+          "p95": 305.45,
+          "p99": 309.98
+        }
+      }
+    },
+    {
+      "loginRate": 14,
+      "durationSeconds": 30,
+      "measured": {
+        "droppedLogins": 0,
+        "virtualUsers": 70,
+        "p99Seconds": 2.55,
+        "login": {
+          "requests": 420,
+          "failures": 0,
+          "p95": 2458.07,
+          "p99": 2551.26
+        }
+      }
+    },
+    {
+      "loginRate": 16,
+      "durationSeconds": 30,
+      "measured": {
+        "droppedLogins": 43,
+        "virtualUsers": 80,
+        "p99Seconds": 6.14,
+        "login": {
+          "requests": 423,
+          "failures": 0,
+          "p95": 6122.69,
+          "p99": 6143.35
+        }
+      }
+    },
+    {
+      "loginRate": 18,
+      "durationSeconds": 30,
+      "measured": {
+        "droppedLogins": 139,
+        "virtualUsers": 90,
+        "p99Seconds": 7.94,
+        "login": {
+          "requests": 377,
+          "failures": 0,
+          "p95": 7642.5,
+          "p99": 7943.34
+        }
+      }
+    },
+    {
+      "loginRate": 20,
+      "durationSeconds": 30,
+      "measured": {
+        "droppedLogins": 199,
+        "virtualUsers": 100,
+        "p99Seconds": 9.46,
+        "login": {
+          "requests": 368,
+          "failures": 0,
+          "p95": 9053.25,
+          "p99": 9456.32
+        }
+      }
+    }
+  ]
+}
