@@ -12,6 +12,12 @@
  * - `login --first-rate <logins/s> --rate-increase <logins/s> --dataset <id> [--monitoring]`: runs
  *   the login test, saves its results and top database queries in `results/`, then decides the
  *   highest login rate that met the login Target
+ * - `spike --rate <Journeys/s> --dataset <id> [--monitoring]`: runs the spike test from Normal Load
+ *   `--rate`, saves its results and top database queries in `results/`, then decides whether and
+ *   how soon the Backend recovered after the burst
+ * - `soak --rate <Journeys/s> --duration <k6 duration> --dataset <id> [--monitoring]`: runs the
+ *   soak test, samples the containers' memory meanwhile, saves its results and top database queries
+ *   in `results/`, then compares the start of the run with its end
  * - `judge <results file>`: judges saved results again, of any of these tests
  * - `regression --dataset <id> [--monitoring] [--accept-different-setup]`: runs a load test at the
  *   Baseline's Arrival Rate and length, saves its results like `load`, and compares them with the
@@ -27,17 +33,29 @@
  * After judging a load test, the exit code is 0 if the Targets were met, 1 if one was missed and 2
  * if the run is invalid. After a capacity test, it is 0 if Capacity was found, 1 if the Backend
  * met the Targets at no Step or at every Step, and 2 if the test is invalid or stopped early. The
- * login test exits the same way for its highest login rate. After comparing with the Baseline, it is 0 if there is no Regression, 1 if there is one, and 2 if the
- * runs can't be compared or either is invalid. A command that couldn't do its work exits with 3.
+ * login test exits the same way for its highest login rate. After a spike test, it is 0 if the
+ * Backend recovered, 1 if it didn't or already missed a Target before the burst, and 2 if the run
+ * is invalid. A soak test exits like a load test, where a slower end or an authentication failure
+ * also counts as a missed Target. After comparing with the Baseline, it is 0 if there is no
+ * Regression, 1 if there is one, and 2 if the runs can't be compared or either is invalid. A
+ * command that couldn't do its work exits with 3.
  */
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { loginStepSeconds, loginSteps } from "../src/login.ts";
+import { soakComparedShare } from "../src/soak.ts";
+import {
+  phaseRate,
+  phaseStartSeconds,
+  spikePhases,
+  spikePlan,
+  spikeSeconds,
+} from "../src/spike.ts";
 import { latencyTargets, workloadGroups } from "../src/targets.ts";
 import { workload } from "../src/workload.ts";
 import { decideCapacity, plannedRates, stepSeconds } from "./capacity.ts";
-import { runLoginSteps, runWorkload } from "./k6.ts";
+import { runLoginSteps, runSoak, runSpike, runWorkload } from "./k6.ts";
 import { decideLoginRate, judgeLoginStep } from "./login.ts";
 import { topQueries } from "./queries.ts";
 import {
@@ -46,10 +64,20 @@ import {
   compareWithBaseline,
   normalVariation,
 } from "./regression.ts";
-import type { CapacityResults, LoadResults, LoginResults, SavedResults } from "./results.ts";
+import type {
+  CapacityResults,
+  GroupResult,
+  LoadResults,
+  LoginResults,
+  SavedResults,
+  SoakResults,
+  SpikeResults,
+} from "./results.ts";
 import { collectSetup, cpuPinningProblems } from "./setup.ts";
+import { judgeSoak, memoryChanges, soakChanges } from "./soak.ts";
+import { decideSpike, type SpikeDecision, windowProblems } from "./spike.ts";
 import type { StepsDecision } from "./steps.ts";
-import { judge, type Outcome } from "./verdict.ts";
+import { judge, type Outcome, type Verdict } from "./verdict.ts";
 
 const exitCodes: Record<Outcome, number> = { met: 0, missed: 1, invalid: 2 };
 const outcomeLabels: Record<Outcome, string> = {
@@ -71,6 +99,13 @@ const stepsExitCodes: Record<StepsDecision["outcome"], number> = {
   "not-reached": 1,
   invalid: 2,
   incomplete: 2,
+};
+
+const spikeExitCodes: Record<SpikeDecision["outcome"], number> = {
+  recovered: 0,
+  "not-recovered": 1,
+  "missed-before": 1,
+  invalid: 2,
 };
 
 /** How a test whose rate rises in Steps words its outcome. */
@@ -124,19 +159,25 @@ switch (command) {
     checkCpuPinning();
     break;
   case "load":
-    process.exitCode = report(runLoadTest());
+    process.exitCode = report(await runLoadTest());
     break;
   case "capacity":
-    process.exitCode = report(runCapacityTest());
+    process.exitCode = report(await runCapacityTest());
     break;
   case "login":
-    process.exitCode = report(runLoginTest());
+    process.exitCode = report(await runLoginTest());
+    break;
+  case "spike":
+    process.exitCode = report(await runSpikeTest());
+    break;
+  case "soak":
+    process.exitCode = report(await runSoakTest());
     break;
   case "judge":
     process.exitCode = report(required(file, "the results file"));
     break;
   case "regression":
-    process.exitCode = reportComparison(runRegressionCheck());
+    process.exitCode = reportComparison(await runRegressionCheck());
     break;
   case "compare":
     process.exitCode = reportComparison(required(file, "the results file"));
@@ -172,7 +213,7 @@ function checkCpuPinning(): void {
 }
 
 /** Runs a load test, and returns the file its results are saved in. */
-function runLoadTest(): string {
+async function runLoadTest(): Promise<string> {
   const arrivalRate = positiveNumber(values.rate, "--rate");
   const durationSeconds = parseDuration(required(values.duration, "--duration"));
   return runAndSaveLoadTest(
@@ -186,7 +227,7 @@ function runLoadTest(): string {
  * Runs a load test at the Baseline's Arrival Rate and length, and returns the file its results are
  * saved in. Stops before the run if it couldn't be compared with the Baseline.
  */
-function runRegressionCheck(): string {
+async function runRegressionCheck(): Promise<string> {
   const baseline = readBaseline();
   const setup = collectSetup(datasetOption(), values.monitoring);
   // What this run will be, measured as the Baseline was, to find what differs before measuring.
@@ -206,12 +247,12 @@ function runRegressionCheck(): string {
   return runAndSaveLoadTest(baseline.arrivalRate, baseline.durationSeconds, setup);
 }
 
-function runAndSaveLoadTest(
+async function runAndSaveLoadTest(
   arrivalRate: number,
   durationSeconds: number,
   setup: LoadResults["setup"],
-): string {
-  const measured = runWorkload(arrivalRate, durationSeconds, values.monitoring);
+): Promise<string> {
+  const measured = await runWorkload(arrivalRate, durationSeconds, values.monitoring);
   if (measured === undefined) {
     fail("The load test stopped.");
   }
@@ -234,7 +275,7 @@ function runAndSaveLoadTest(
  * own, so that it is judged on its own requests. The results are saved after every Step, so that
  * a test that stops early keeps the Steps it ran.
  */
-function runCapacityTest(): string {
+async function runCapacityTest(): Promise<string> {
   const plan = {
     firstRate: positiveNumber(values["first-rate"], "--first-rate"),
     increase: positiveNumber(values["rate-increase"], "--rate-increase"),
@@ -260,7 +301,7 @@ function runCapacityTest(): string {
     console.log(
       `\nStep ${String(index + 1)} of at most ${String(rates.length)}: ${String(arrivalRate)} Journeys/s for ${String(plan.stepSeconds)} s`,
     );
-    const measured = runWorkload(arrivalRate, stepSeconds, values.monitoring);
+    const measured = await runWorkload(arrivalRate, stepSeconds, values.monitoring);
     if (measured === undefined) {
       break;
     }
@@ -279,7 +320,7 @@ function runCapacityTest(): string {
 }
 
 /** Runs the login test, and returns the file its results are saved in. */
-function runLoginTest(): string {
+async function runLoginTest(): Promise<string> {
   const plan = {
     firstRate: positiveNumber(values["first-rate"], "--first-rate"),
     increase: positiveNumber(values["rate-increase"], "--rate-increase"),
@@ -287,7 +328,7 @@ function runLoginTest(): string {
     stepSeconds: loginStepSeconds,
   };
   const setup = collectSetup(datasetOption(), values.monitoring);
-  const steps = runLoginSteps(plan, values.monitoring);
+  const steps = await runLoginSteps(plan, values.monitoring);
   if (steps === undefined) {
     fail("The login test stopped.");
   }
@@ -297,6 +338,51 @@ function runLoginTest(): string {
     setup,
     plan,
     steps,
+  };
+  const path = save(results);
+  saveTopQueries(path);
+  return path;
+}
+
+/** Runs the spike test, and returns the file its results are saved in. */
+async function runSpikeTest(): Promise<string> {
+  const plan = spikePlan(positiveNumber(values.rate, "--rate"));
+  const setup = collectSetup(datasetOption(), values.monitoring);
+  const measured = await runSpike(plan, values.monitoring);
+  if (measured === undefined) {
+    fail("The spike test stopped.");
+  }
+  const results: SpikeResults = {
+    test: "spike",
+    finishedAt: new Date().toISOString(),
+    workload,
+    setup,
+    plan,
+    ...measured,
+  };
+  const path = save(results);
+  saveTopQueries(path);
+  return path;
+}
+
+/** Runs the soak test, and returns the file its results are saved in. */
+async function runSoakTest(): Promise<string> {
+  const arrivalRate = positiveNumber(values.rate, "--rate");
+  const durationSeconds = parseDuration(required(values.duration, "--duration"));
+  const setup = collectSetup(datasetOption(), values.monitoring);
+  const measured = await runSoak(arrivalRate, durationSeconds, values.monitoring);
+  if (measured === undefined) {
+    fail("The soak test stopped.");
+  }
+  const results: SoakResults = {
+    test: "soak",
+    finishedAt: new Date().toISOString(),
+    arrivalRate,
+    durationSeconds,
+    workload,
+    setup,
+    comparedSeconds: Math.round(durationSeconds * soakComparedShare),
+    ...measured,
   };
   const path = save(results);
   saveTopQueries(path);
@@ -343,6 +429,10 @@ function report(path: string): number {
       return reportCapacity(results, path);
     case "login":
       return reportLogin(results, path);
+    case "spike":
+      return reportSpike(results, path);
+    case "soak":
+      return reportSoak(results, path);
   }
 }
 
@@ -680,4 +770,129 @@ function required(value: string | undefined, name: string): string {
 function fail(message: string): never {
   console.error(message);
   process.exit(3);
+}
+
+function reportSpike(results: SpikeResults, path: string): number {
+  const { plan, phases, windows } = results;
+  const decision = decideSpike(results);
+  const phaseRows = spikePhases.map((phase) => {
+    const { arrivalRate, measured } = phases[phase];
+    return [
+      phase,
+      String(arrivalRate),
+      String(measured.journeysPerSecond),
+      String(measured.requestsPerSecond),
+      String(measured.droppedJourneys),
+      outcomeLabels[judge(phases[phase]).outcome],
+    ];
+  });
+  const percentiles = (result: GroupResult | undefined) =>
+    result === undefined ? "-" : `${String(result.p95)}, ${String(result.p99)}`;
+  const windowRows = windows.map((window) => [
+    `${String(window.startSeconds)}-${String(window.startSeconds + plan.windowSeconds)}`,
+    window.phase,
+    ...workloadGroups.map((group) => percentiles(window.groups[group])),
+    windowProblems(window).length === 0 ? "met" : "missed",
+  ]);
+  const problems = (list: string[]) => list.map((problem) => `  ${problem}`);
+  const burstLines = (burst: Verdict) =>
+    burst.outcome === "met"
+      ? ["The burst met every Target too."]
+      : ["During the burst, which doesn't decide the outcome:", ...problems(burst.problems)];
+  const lines = [
+    "",
+    `Spike test: ${String(plan.normalLoad)} Journeys/s, ${String(phaseRate(plan, "burst"))} from ` +
+      `${String(phaseStartSeconds(plan, "burst"))} to ${String(phaseStartSeconds(plan, "after"))} s, ` +
+      `then ${String(plan.normalLoad)} again to ${String(spikeSeconds(plan))} s, Dataset ${results.setup.dataset}`,
+    "",
+    ...table([
+      ["Phase", "Journeys/s", "Measured", "Requests/s", "Dropped", "Outcome"],
+      ...phaseRows,
+    ]),
+    "",
+    "p95, p99 in ms of the Journeys that started in each window:",
+    "",
+    ...table([["Seconds", "Phase", ...workloadGroups, "Targets"], ...windowRows]),
+    "",
+    ...(() => {
+      switch (decision.outcome) {
+        case "recovered":
+          return [
+            decision.recoverySeconds === 0
+              ? "Recovered: the Backend met every Target in every window after the burst."
+              : `Recovered: the Backend met every Target again from ${String(decision.recoverySeconds)} s after the burst, ` +
+                `in every window of ${String(plan.windowSeconds)} s to the end of the run.`,
+            ...burstLines(decision.burst),
+          ];
+        case "not-recovered":
+          return [
+            "Not recovered: the last window of the run still missed a Target:",
+            ...problems(decision.problems),
+            ...burstLines(decision.burst),
+          ];
+        case "missed-before":
+          return [
+            "No answer: the Backend already missed a Target at Normal Load, before the burst:",
+            ...problems(decision.problems),
+          ];
+        case "invalid":
+          return [
+            `Run invalid: k6 couldn't keep up during the ${decision.phase} phase, so it says nothing about the Backend:`,
+            ...problems(decision.problems),
+          ];
+      }
+    })(),
+    `Results: ${path}`,
+  ];
+  console.log(lines.join("\n"));
+  return spikeExitCodes[decision.outcome];
+}
+
+function reportSoak(results: SoakResults, path: string): number {
+  const { measured, authentication, comparedSeconds } = results;
+  const verdict = judgeSoak(results);
+  const change = (share: number) =>
+    `${share >= 0 ? "+" : ""}${String(Math.round(share * 1000) / 10)}%`;
+  const mib = (bytes: number) => `${String(Math.round(bytes / 2 ** 20))} MiB`;
+  const times = soakChanges(results).map(({ group, percentile, start, end, increase }) => [
+    group,
+    percentile,
+    `${String(start)} ms`,
+    `${String(end)} ms`,
+    change(increase),
+  ]);
+  const memory = memoryChanges(results).map(({ container, start, end, increase }) => [
+    container,
+    mib(start),
+    mib(end),
+    change(increase),
+  ]);
+  const lines = [
+    "",
+    `Soak test: ${String(results.arrivalRate)} Journeys/s for ${String(results.durationSeconds)} s, Dataset ${results.setup.dataset}`,
+    `Measured: ${String(measured.journeysPerSecond)} Journeys/s, ${String(measured.requestsPerSecond)} requests/s, ` +
+      `${String(measured.droppedJourneys)} Journeys dropped, ${String(measured.logins)} logins and ` +
+      `${String(measured.tokenRenewals)} token renewals during the load`,
+    `Authentication: ${String(authentication.refused)} responses refused a token, ` +
+      `${String(authentication.failedLogins)} logins and ${String(authentication.failedRenewals)} token renewals failed`,
+    "",
+    `The first ${String(comparedSeconds)} s against the last ${String(comparedSeconds)} s:`,
+    "",
+    ...table([["Request group", "Percentile", "Start", "End", "Change"], ...times]),
+    "",
+    ...(memory.length > 0
+      ? table([["Container", "Memory at the start", "At the end", "Change"], ...memory])
+      : ["No memory samples in both the start and the end."]),
+    "Memory has no Target, so it is shown but not judged.",
+    "",
+    {
+      met: "Targets met, as fast at the end as at the start, and users stayed logged in.",
+      missed: "Failed:",
+      invalid: "Run invalid, so it says nothing about the Backend:",
+    }[verdict.outcome],
+    ...verdict.problems.map((problem) => `  ${problem}`),
+    `Results: ${path}`,
+  ];
+  console.log(lines.join("\n"));
+  return exitCodes[verdict.outcome];
 }

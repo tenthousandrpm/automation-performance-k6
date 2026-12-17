@@ -1,12 +1,14 @@
 import type { JudgedGroup } from "../src/targets.ts";
 import type { LoginPlan } from "../src/login.ts";
+import type { SpikePhase, SpikePlan } from "../src/spike.ts";
 import type { JourneyName } from "../src/workload.ts";
 
 /**
  * What a run saves: what was measured, and everything needed to know what it measured. Nothing in
  * it names the machine or its user.
  */
-export type SavedResults = LoadResults | CapacityResults | LoginResults;
+export type SavedResults =
+  LoadResults | CapacityResults | LoginResults | SpikeResults | SoakResults;
 
 /** What every saved run records besides its measurements. */
 interface RunRecord {
@@ -45,6 +47,64 @@ export interface LoginResults extends RunRecord {
   plan: LoginPlan;
   steps: LoginStep[];
 }
+
+/**
+ * The spike test: the Workload at Normal Load, a burst at 3 times that, and Normal Load again, all
+ * in one k6 run. Each phase is measured on its own Journeys, and each window on the requests of the
+ * Journeys that started in it.
+ */
+export interface SpikeResults extends WorkloadRecord {
+  test: "spike";
+  plan: SpikePlan;
+  phases: Record<SpikePhase, Step>;
+  /** Every window of the run, in order. */
+  windows: SpikeWindow[];
+}
+
+/** A few seconds of the spike test. */
+export interface SpikeWindow {
+  /** When it starts, in seconds from the start of the load. */
+  startSeconds: number;
+  phase: SpikePhase;
+  /** The judged request groups. A group without requests is missing. */
+  groups: Partial<Record<JudgedGroup, GroupResult>>;
+}
+
+/**
+ * The soak test: a load test that lasts an hour, whose start and end are also measured on their
+ * own, and during which the memory of each container is sampled.
+ */
+export interface SoakResults extends WorkloadRecord, Step {
+  test: "soak";
+  /** How long the start and the end each last, in seconds. */
+  comparedSeconds: number;
+  /** The judged request groups during the start and the end. A group without requests is missing. */
+  start: Partial<Record<JudgedGroup, GroupResult>>;
+  end: Partial<Record<JudgedGroup, GroupResult>>;
+  authentication: AuthenticationFailures;
+  /** In the order they were taken. */
+  memory: MemorySample[];
+}
+
+/** What shows that users didn't stay logged in. */
+export interface AuthenticationFailures {
+  /** Responses with status 401: the Backend refused a token. */
+  refused: number;
+  /** Logins and token renewals that failed, including logins before the load. */
+  failedLogins: number;
+  failedRenewals: number;
+}
+
+/** The memory each container used at one moment. */
+export interface MemorySample {
+  /** Seconds from the start of the load. Below 0 while users logged in before it. */
+  seconds: number;
+  /** Bytes, as `docker stats` counts them. A container that wasn't running is missing. */
+  bytes: Partial<Record<MeasuredContainer, number>>;
+}
+
+/** The containers whose memory a soak test samples. */
+export type MeasuredContainer = "backend" | "db" | "k6";
 
 /** One Step of the login test, measured on its own logins. */
 export interface LoginStep {

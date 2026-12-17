@@ -7,6 +7,7 @@
  */
 
 import type { Scenario } from "k6/options";
+import { metricKey } from "./metric-keys.ts";
 
 export const workload = {
   anonymousReader: 0.7,
@@ -75,14 +76,20 @@ export function workloadScenarios(
 }
 
 /**
- * The keys under which k6 reports one Journey's dropped starts and how long its Journeys took. The
- * verdict needs them to tell a slow Backend from k6 not keeping up, because each Journey has its own
- * VUs.
+ * The keys under which k6 reports one Journey's starts, dropped starts and how long its Journeys
+ * took, in its k6 scenario. That is named after the Journey, unless a test runs it in several. The
+ * verdict needs them to tell a slow Backend from k6 not keeping up, because each Journey has its
+ * own VUs.
  */
-export function journeyMetrics(journey: JourneyName): { dropped: string; duration: string } {
+export function journeyMetrics(scenario: string): {
+  started: string;
+  dropped: string;
+  duration: string;
+} {
   return {
-    dropped: `dropped_iterations{scenario:${journey}}`,
-    duration: `iteration_duration{scenario:${journey}}`,
+    started: metricKey("iterations", { scenario }),
+    dropped: metricKey("dropped_iterations", { scenario }),
+    duration: metricKey("iteration_duration", { scenario }),
   };
 }
 

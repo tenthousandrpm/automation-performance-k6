@@ -5,6 +5,7 @@
  * Pure TypeScript without k6 imports, so that the verdict logic can use it in Node.
  */
 
+import { metricKey } from "./metric-keys.ts";
 import type { RequestGroup } from "./request-groups.ts";
 
 /** The slowest response times accepted for a request group, in milliseconds. */
@@ -43,22 +44,32 @@ export type JudgedGroup = (typeof workloadGroups)[number];
  */
 export const failureMetric = "request_failures";
 
-/** The keys under which k6 reports a request group's response times and failures. */
-export function groupMetrics(group: RequestGroup): { duration: string; failures: string } {
+/**
+ * The keys under which k6 reports a request group's response times and failures, among the
+ * requests that also have `tags`, such as one phase of the spike test.
+ */
+export function groupMetrics(
+  group: RequestGroup,
+  tags: Readonly<Record<string, string>> = {},
+): { duration: string; failures: string } {
+  const groupTags = { request_group: group, ...tags };
   return {
-    duration: `http_req_duration{request_group:${group}}`,
-    failures: `${failureMetric}{request_group:${group}}`,
+    duration: metricKey("http_req_duration", groupTags),
+    failures: metricKey(failureMetric, groupTags),
   };
 }
 
 /**
- * The Targets as k6 thresholds. Besides showing a missed Target at the end of a run, they make k6
+ * The Targets as k6 thresholds, for the requests that also have `tags`. Besides showing a missed Target at the end of a run, they make k6
  * report each group's figures, which it only does for metrics with a threshold.
  */
-export function targetThresholds(groups: readonly JudgedGroup[]): Record<string, string[]> {
+export function targetThresholds(
+  groups: readonly JudgedGroup[],
+  tags: Readonly<Record<string, string>> = {},
+): Record<string, string[]> {
   return Object.fromEntries(
     groups.flatMap((group) => {
-      const { duration, failures } = groupMetrics(group);
+      const { duration, failures } = groupMetrics(group, tags);
       const { p95, p99 } = latencyTargets[group];
       return [
         [duration, [`p(95)<=${String(p95)}`, `p(99)<=${String(p99)}`]],

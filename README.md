@@ -4,7 +4,7 @@
 
 Performance tests in TypeScript and [k6](https://k6.io/) for a [RealWorld](https://github.com/realworld-apps/realworld) Backend. The goal is to find how much load the Backend can take on a fixed setup, what limits it, and whether a change made it slower.
 
-This is work in progress. So far there are a smoke test, a load test, a capacity test, a [login test](#the-login-test), a [Regression check](#the-regression-check), monitoring and the [first Findings](#capacity-on-the-reference-machine), and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
+This is work in progress. So far there are a smoke test, a load test, a capacity test, a [login test](#the-login-test), a [spike test](#the-spike-test), a [soak test](#the-soak-test), a [Regression check](#the-regression-check), monitoring and the [first Findings](#capacity-on-the-reference-machine), and the [spec](https://github.com/tenthousandrpm/automation-performance-k6/issues/1) describes what comes next.
 
 ## Getting started
 
@@ -34,6 +34,8 @@ Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled
 | `make load`       | Restores the Dataset, runs the Workload at Normal Load (`RATE`, 14 Journeys per second) for `DURATION` (10m), and judges the run               |
 | `make capacity`   | Restores the Dataset, raises the Arrival Rate every 2 minutes until a Target is missed, and reports Capacity                                   |
 | `make login`      | Restores the Dataset, starts logins alone at a rate that rises every 30 seconds for 5 minutes, and reports the highest within the login Target |
+| `make spike`      | Restores the Dataset, jumps from Normal Load to 3 times that and back in 5 minutes, and says whether and how soon the Backend recovered        |
+| `make soak`       | Restores the Dataset, runs Normal Load for an hour (`DURATION`), and says whether the Backend got slower over time                             |
 | `make judge`      | Judges saved results again: `make judge RESULTS=results/load-....json`                                                                         |
 | `make regression` | Restores the Dataset, runs a load test like the Baseline's, and says whether the Backend got slower, where and by how much                     |
 | `make compare`    | Compares saved load test results with the Baseline again: `make compare RESULTS=results/load-....json`                                         |
@@ -224,6 +226,75 @@ What runs out is the Backend's CPUs. In the first run, during the Step at 14 log
 
 This isn't a Finding. The cost of a login is Django's deliberate defence against password guessing, and the Backend uses Django's default. It only matters if many visitors log in at once, which the Workload doesn't assume: its users renew their tokens instead of logging in again.
 
+## The spike test
+
+`make spike` shows whether the Backend recovers after a sudden burst, and how quickly. It starts the Backend if needed, restores the Dataset, and runs the Workload for 5 minutes:
+
+| Seconds | Phase  | Arrival Rate                        |
+| ------- | ------ | ----------------------------------- |
+| 0-60    | before | Normal Load, 14 Journeys/s (`RATE`) |
+| 60-120  | burst  | 3 times Normal Load, 42 Journeys/s  |
+| 120-300 | after  | Normal Load again                   |
+
+The rate jumps at once, without a ramp. All three phases run in one k6 run, so the load never pauses. Each phase is judged like a load test at its own Arrival Rate, which also shows whether k6 kept up. Each request is also counted in the 10-second window in which its Journey started ([ADR 0006](docs/adr/0006-judge-the-spike-tests-recovery-in-windows-of-one-k6-run.md)). The report shows every phase and every window, and then one of these:
+
+- **Recovered**: says how many seconds after the burst the Backend met every Target again, in every window to the end of the run. A window that met them between two that missed doesn't count. `make spike` succeeds.
+- **Not recovered**: the last window still missed a Target. `make spike` fails.
+- **No answer**: the Backend already missed a Target before the burst, at Normal Load, so there was nothing to recover to. It fails too.
+- **Invalid**: k6 couldn't keep up during a phase, so the Backend didn't get the intended load. It fails too.
+
+Missing the Targets during the burst is expected at 3 times Normal Load, above Capacity. The report lists what the burst missed, but it doesn't decide the outcome. A window holds about 100 requests of each request group, so one failed request in it is more than the 0.1% that may fail, and counts as a miss. A window without requests in a request group counts as missing its Targets too, because the Backend may have answered nothing. The results are saved in `results/spike-....json`, with the same setup and versions as a load test's, and `make judge` reports them again.
+
+### Spikes on the reference machine
+
+**The Backend recovers within 10 to 20 seconds of a burst at 3 times Normal Load**, on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`. Three runs of `make spike`, with monitoring on, nothing else heavy running and the `automation-api-pytest` containers stopped:
+
+| Run | Burst: Journeys/s started of 42, dropped | Burst p95: article-list, simple-read, write | Recovered after |
+| --- | ---------------------------------------- | ------------------------------------------- | --------------- |
+| 1   | 33.9, 492                                | 4246.7 ms, 4164.1 ms, 4171.5 ms             | 10 s            |
+| 2   | 33.7, 498                                | 4295.1 ms, 4197.9 ms, 4200.8 ms             | 20 s            |
+| 3   | 34.5, 451                                | 4079.8 ms, 3990.2 ms, 3990.9 ms             | 10 s            |
+
+42 Journeys per second is far above Capacity, 28. During the burst of run 2 PostgreSQL's core ran out, at 1.9 of its 2 hardware threads, while the Backend used 1 of its 4 CPUs and k6 0.07. Every Journey's VUs were busy, so about 450 to 500 Journeys couldn't start on time, which counts against the Backend, not k6. No request failed in any run.
+
+In the first 10 seconds after the burst, responses were still slow while the queue drained: article lists took about 3.8 s at p95. In the next 10 seconds they were back near the Target, at 399.9, 481.6 and 273.2 ms p95 in the three runs, which is why one run counted 20 seconds. From 20 seconds after the burst every window was as fast as before it, about 71 ms p95 for article lists. The Backend kept no lasting harm from the burst, so it isn't a Finding: what runs out during it is the limit the capacity test already found.
+
+Run 1 is the saved example the verdict is tested on, [`tools/saved-results/spike-recovered-after-ten-seconds.json`](tools/saved-results/spike-recovered-after-ten-seconds.json). It ran before the code was committed, and run 3 while this section was being written, so their results name the repository version as `-dirty`. The k6 scripts that measured them were the same in all three.
+
+## The soak test
+
+`make soak` shows whether the Backend gets slower over time. It starts the Backend if needed, restores the Dataset, and runs the Workload at Normal Load for an hour. `make soak DURATION=10m` runs it for less, to try it out, and `RATE` sets another Arrival Rate.
+
+The whole run is judged against the Targets like a load test. Then its first and last sixth, 10 minutes each in an hour, are compared:
+
+- **Response times**: each request group's p95 and p99 at the end against those at the start. If one rose more than 20% the run fails, which is the share that counts as a [Regression](#the-regression-check). That share was set above the variation between separate runs, not between two parts of one run. The Journeys that started in each part are counted in it.
+- **Memory per container**: the Backend's, PostgreSQL's and k6's, as `docker stats` counts it, sampled every 30 seconds with or without monitoring. The report shows the average in each part and how much it changed. Memory has no Target, so a change is shown but doesn't fail the run: a steady rise is a reason to look closer, in Grafana for example, and becomes a Finding once explained.
+- **Authentication**: tokens last 5 minutes, so during an hour every logged-in user renews its token about every 3 minutes. Any response that refused a token (status 401), and any failed login or token renewal, fails the run. So does a run longer than 5 minutes that renewed no token, because it wouldn't show that renewal works.
+
+`make soak` succeeds if the Targets were met, the end wasn't slower than the start and users stayed logged in. It fails otherwise, and when k6 couldn't keep up the run is invalid. The results are saved in `results/soak-....json`, with the memory samples, and `make judge` reports them again.
+
+### An hour on the reference machine
+
+**Article lists got 22% slower in an hour**, so the soak test fails on the 8-core reference machine with the default CPU pinning, Backend `576276fe0d2a` and Dataset `3ba2059a41f0`, at 14 Journeys per second with monitoring on. Every Target was met over the whole hour, with no failed request and no dropped Journey, and users stayed logged in: 838 token renewals, no failed one and no refused token. The first 10 minutes against the last 10:
+
+| Request group | p95 start, end     | p99 start, end     | Change, p95 and p99 |
+| ------------- | ------------------ | ------------------ | ------------------- |
+| article-list  | 73.98 ms, 90.51 ms | 78.43 ms, 95.01 ms | +22.3%, +21.1%      |
+| simple-read   | 20.68 ms, 20.99 ms | 40.43 ms, 41.89 ms | +1.5%, +3.6%        |
+| write         | 20.14 ms, 22.43 ms | 22.24 ms, 25.1 ms  | +11.4%, +12.9%      |
+
+| Container  | Memory at the start | At the end | Change |
+| ---------- | ------------------- | ---------- | ------ |
+| Backend    | 209 MiB             | 209 MiB    | +0%    |
+| PostgreSQL | 104 MiB             | 107 MiB    | +3.4%  |
+| k6         | 180 MiB             | 216 MiB    | +19.6% |
+
+Article lists rose steadily through the hour, not in a jump. The Workload's writers published about 5,000 articles, half as many again as the Dataset has, and article lists join and count the favorites of every article to show 20 ([#25](https://github.com/tenthousandrpm/automation-performance-k6/issues/25), [#26](https://github.com/tenthousandrpm/automation-performance-k6/issues/26)), so they cost more with every article added. The same load on the grown database, with the Backend restarted, was as slow as the end of the hour, and only the list and feed queries had got slower. The Finding, with its evidence:
+
+- [#31](https://github.com/tenthousandrpm/automation-performance-k6/issues/31) Article lists get slower as articles are added, by 22% in an hour at Normal Load
+
+The Backend's memory didn't grow, and PostgreSQL's barely did. k6's own memory grew by a fifth, most likely the response times it keeps for its summary at the end. That is k6, not the Backend, and k6 kept up throughout. The rise of 11% to 13% in writes stayed within the allowed 20%.
+
 ## The Regression check
 
 `make regression` answers whether a change made the Backend slower. It runs a load test with the Baseline's Arrival Rate and length, and compares each request group's p95 and p99 with the Baseline's. The Baseline is a load test result saved in [`baseline/load.json`](baseline/load.json): 14 Journeys per second for 10 minutes, Backend `576276fe0d2a`, on the reference machine with the default CPU pinning and monitoring on.
@@ -282,9 +353,9 @@ That run met every Target on its own, so only the comparison with the Baseline s
 
 Changing the dashboard needs Grafana's admin login, `admin`/`admin` by default. Saved changes don't survive a restart: the dashboard comes from [`docker/monitoring/`](docker/monitoring/).
 
-While Prometheus runs, `make smoke`, `make load`, `make capacity` and `make login` tell k6 to send it their metrics. Without it, they run as before. Results record whether monitoring ran, because sending metrics is extra work for k6. Monitoring runs on the cores the system uses, not those of k6, the Backend or PostgreSQL. `make down` stops it, and Prometheus keeps its data for the next start.
+While Prometheus runs, `make smoke`, `make load`, `make capacity`, `make login`, `make spike` and `make soak` tell k6 to send it their metrics. Without it, they run as before. Results record whether monitoring ran, because sending metrics is extra work for k6. Monitoring runs on the cores the system uses, not those of k6, the Backend or PostgreSQL. `make down` stops it, and Prometheus keeps its data for the next start.
 
-PostgreSQL always collects statistics on its queries with `pg_stat_statements`, monitored or not. `make restore` resets them, so they cover only the run that follows, including the logins before the load. `make load`, `make capacity` and `make login` save the 25 queries that took the most time next to their results, as `results/load-...-queries.csv`, for example. `make queries` shows them at any time. Statistics are per query shape, with values replaced by `$1`, `$2` and so on, so a query that runs for every article on a list counts as one.
+PostgreSQL always collects statistics on its queries with `pg_stat_statements`, monitored or not. `make restore` resets them, so they cover only the run that follows, including the logins before the load. `make load`, `make capacity`, `make login`, `make spike` and `make soak` save the 25 queries that took the most time next to their results, as `results/load-...-queries.csv`, for example. `make queries` shows them at any time. Statistics are per query shape, with values replaced by `$1`, `$2` and so on, so a query that runs for every article on a list counts as one.
 
 ## Checks
 

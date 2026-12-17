@@ -161,7 +161,8 @@ export function missedTargets(group: TargetedGroup, measured: GroupResult): stri
   return problems;
 }
 
-function ms(milliseconds: number): string {
+/** Milliseconds in words, such as `1183.6 ms`. */
+export function ms(milliseconds: number): string {
   // One decimal, so that a value just above a Target doesn't look equal to it.
   return `${String(Math.round(milliseconds * 10) / 10)} ms`;
 }
