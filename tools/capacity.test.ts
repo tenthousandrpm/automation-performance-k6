@@ -24,9 +24,9 @@ describe("deciding Capacity", () => {
   it("is the last Step before the one that missed a Target, which it names", () => {
     assert.deepEqual(decideCapacity(savedRun()), {
       outcome: "found",
-      capacity: 20,
+      lastPassed: 20,
       firstFailed: {
-        arrivalRate: 30,
+        rate: 30,
         problems: [
           "article-list: p95 is 612.7 ms, the Target is 400 ms",
           "article-list: p99 is 1450.1 ms, the Target is 1000 ms",
@@ -44,7 +44,7 @@ describe("deciding Capacity", () => {
     assert.deepEqual(decideCapacity(results), {
       outcome: "none-passed",
       firstFailed: {
-        arrivalRate: 10,
+        rate: 10,
         problems: ["write: 0.806% of requests failed (5 of 620), the Target is below 0.1%"],
       },
     });
@@ -65,7 +65,7 @@ describe("deciding Capacity", () => {
       outcome: "invalid",
       lastPassed: 20,
       invalidStep: {
-        arrivalRate: 30,
+        rate: 30,
         problems: [
           "k6 couldn't keep up with the Arrival Rate: 40 Journeys didn't start on time, although only 88 of its 300 VUs were busy",
         ],

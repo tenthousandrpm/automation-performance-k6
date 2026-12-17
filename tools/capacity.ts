@@ -1,30 +1,15 @@
 import type { CapacityPlan, CapacityResults } from "./results.ts";
+import { decideSteps, type StepsDecision } from "./steps.ts";
 import { judge } from "./verdict.ts";
 
 /** How long each Step lasts, in seconds. */
 export const stepSeconds = 120;
 
-/** A Step that didn't meet every Target, and why. */
-export interface FailedStep {
-  /** Journeys started per second. */
-  arrivalRate: number;
-  problems: string[];
-}
-
 /**
  * What a capacity test found. Capacity is the last Step that met every Target, when a later Step
- * missed one. Otherwise there is no answer:
- * - `none-passed`: the first Step already missed a Target
- * - `not-reached`: every Step up to the maximum met the Targets
- * - `invalid`: k6 couldn't keep up at a Step, so that Step says nothing about the Backend's Capacity
- * - `incomplete`: the test stopped before a Step missed a Target or the maximum was reached
+ * missed one. Otherwise there is no answer, see `StepsDecision`.
  */
-export type CapacityDecision =
-  | { outcome: "found"; capacity: number; firstFailed: FailedStep }
-  | { outcome: "none-passed"; firstFailed: FailedStep }
-  | { outcome: "not-reached"; lastPassed: number }
-  | { outcome: "invalid"; lastPassed: number | null; invalidStep: FailedStep }
-  | { outcome: "incomplete"; lastPassed: number | null };
+export type CapacityDecision = StepsDecision;
 
 /** The Arrival Rates of a capacity test's Steps, lowest first. */
 export function plannedRates({ firstRate, increase, maximumRate }: CapacityPlan): number[] {
@@ -45,26 +30,6 @@ export function plannedRates({ firstRate, increase, maximumRate }: CapacityPlan)
  * and Steps after the first that didn't meet every Target don't count.
  */
 export function decideCapacity({ plan, steps }: CapacityResults): CapacityDecision {
-  const verdicts = steps.map((step) => judge(step));
-  const index = verdicts.findIndex((verdict) => verdict.outcome !== "met");
-  const failed = steps[index];
-  const verdict = verdicts[index];
-  if (failed === undefined || verdict === undefined) {
-    const lastPassed = steps.at(-1)?.arrivalRate ?? null;
-    return lastPassed !== null && steps.length >= plannedRates(plan).length
-      ? { outcome: "not-reached", lastPassed }
-      : { outcome: "incomplete", lastPassed };
-  }
-  const firstFailed = { arrivalRate: failed.arrivalRate, problems: verdict.problems };
-  const passed = steps[index - 1];
-  if (verdict.outcome === "invalid") {
-    return {
-      outcome: "invalid",
-      lastPassed: passed?.arrivalRate ?? null,
-      invalidStep: firstFailed,
-    };
-  }
-  return passed === undefined
-    ? { outcome: "none-passed", firstFailed }
-    : { outcome: "found", capacity: passed.arrivalRate, firstFailed };
+  const judged = steps.map((step) => ({ rate: step.arrivalRate, verdict: judge(step) }));
+  return decideSteps(judged, plannedRates(plan).length);
 }

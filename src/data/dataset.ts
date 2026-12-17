@@ -26,6 +26,15 @@ export function loggedInUserEmails(count: number): string[] {
   );
 }
 
+/**
+ * The email address of any user in the Dataset, each as likely as the others. Only for logging
+ * in: two VUs may pick the same user at once, which a login doesn't mind, because it changes
+ * nothing that a later request relies on. Journeys keep one user per VU instead.
+ */
+export function pickUserEmail(): string {
+  return `user-${String(1 + Math.floor(Math.random() * datasetUsers))}@example.com`;
+}
+
 /** How many articles the Dataset holds. Writers can add more during a run. */
 export const datasetArticles = 10_000;
 

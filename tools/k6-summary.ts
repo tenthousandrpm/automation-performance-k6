@@ -1,3 +1,4 @@
+import { type LoginPlan, loginStepMetrics, loginStepPlans } from "../src/login.ts";
 import { groupMetrics, type JudgedGroup, workloadGroups } from "../src/targets.ts";
 import {
   journeyMetrics,
@@ -5,11 +6,11 @@ import {
   type JourneyPlan,
   journeyPlans,
 } from "../src/workload.ts";
-import type { GroupResult, JourneyResult, Measured } from "./results.ts";
+import type { GroupResult, JourneyResult, LoginStep, Measured } from "./results.ts";
 
 /**
- * The parts of k6's summary export (`--summary-export`) that the results need. The export also
- * holds `setup_data`, which contains tokens, so it is never saved as it is.
+ * The parts of k6's summary export (`--summary-export`) that the results need. The load test's
+ * export also holds `setup_data`, which contains tokens, so it is never saved as it is.
  */
 interface K6Summary {
   metrics: Record<string, Record<string, number> | undefined>;
@@ -76,8 +77,36 @@ function journeyResults(
   ) as Record<JourneyName, JourneyResult>;
 }
 
+/** Each Step of the login test with `plan`, from k6's summary export. */
+export function loginStepsFromK6(summaryJson: string, plan: LoginPlan): LoginStep[] {
+  const { metrics } = JSON.parse(summaryJson) as K6Summary;
+  return loginStepPlans(plan).map(({ rate, virtualUsers }, index) => {
+    const keys = loginStepMetrics(index);
+    const durations = metrics[keys.loginDuration];
+    const login = groupResultOf(metrics, keys);
+    return {
+      loginRate: rate,
+      durationSeconds: plan.stepSeconds,
+      measured: {
+        droppedLogins: metrics[keys.dropped]?.["count"] ?? 0,
+        virtualUsers,
+        // k6 reports login durations in milliseconds.
+        p99Seconds: durations === undefined ? 0 : round(percentile(durations, "p(99)") / 1000),
+        ...(login === undefined ? {} : { login }),
+      },
+    };
+  });
+}
+
 function groupResult(metrics: K6Summary["metrics"], group: JudgedGroup): GroupResult | undefined {
-  const keys = groupMetrics(group);
+  return groupResultOf(metrics, groupMetrics(group));
+}
+
+/** A request group's figures, from the keys under which k6 reports its durations and failures. */
+function groupResultOf(
+  metrics: K6Summary["metrics"],
+  keys: { duration: string; failures: string },
+): GroupResult | undefined {
   const durations = metrics[keys.duration];
   const failures = metrics[keys.failures];
   if (durations === undefined || failures === undefined) {
