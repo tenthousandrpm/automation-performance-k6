@@ -100,7 +100,7 @@ variation: ## Show how much repeated load tests varied: make variation RESULTS="
 queries: ## Show the database queries that took the most time since the last restore
 	@npx tsx tools/cli.ts queries
 
-test: ## Test the verdict logic on saved results, without Docker
+test: ## Test the verdict logic on saved results, and the README's main figures on the published ones, without Docker
 	npx tsx --test tools/*.test.ts
 
 lint: ## Check lint rules, formatting and types

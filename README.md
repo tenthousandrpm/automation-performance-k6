@@ -49,14 +49,14 @@ The results hold for one setup, and only for it:
 
 - **Hardware**: an AMD Ryzen 7 7800X3D with 8 cores and 16 hardware threads, 30.5 GiB of memory, Linux kernel `7.0.0-48-generic`. k6 runs on the same machine as the Backend ([ADR 0002](docs/adr/0002-run-load-and-backend-on-one-machine.md)), so there is no network between them.
 - **CPU pinning**: 2 cores for the Backend, 1 for PostgreSQL, 2 for k6 and 3 for monitoring and the system, see [CPU pinning](#cpu-pinning).
-- **Versions**: Backend `576276fe0d2a` under Gunicorn with 4 workers, PostgreSQL 18.7, k6 2.4.0 and Docker 29.1.3. Monitoring was on.
+- **Versions**: Backend `576276fe0d2a` under Gunicorn with 4 workers (recorded in the results from the login test on, and the default before), PostgreSQL 18.7, k6 2.4.0 and Docker 29.1.3. Monitoring was on.
 - **Dataset**: `3ba2059a41f0`, generated data of 1,000 users, 10,000 articles, 50,000 comments and 100,000 favorites, see [the Dataset](#the-dataset).
 
 **The results don't predict production.** A production Backend runs on other hardware, with other data, behind a network and a proxy, and with real visitors. The numbers say how this Backend behaves on this setup, what limits it first and whether a change made it slower, not how many visitors it would serve elsewhere.
 
 **The Workload is an assumption.** There is no real traffic to copy, so the share of each Journey, 70% anonymous readers, 20% logged-in readers and 10% writers, is a guess at a typical blog. Another mix would give another Capacity. **The Targets were chosen before measuring**, and they were never relaxed because the Backend missed them.
 
-The runs behind every figure are committed in [`docs/results/`](docs/results/), and the Regression check's in [`baseline/`](baseline/) and [`tools/saved-results/`](tools/saved-results/). `make judge RESULTS=docs/results/...` reports any of them again, and `make test` checks that the verdict logic decides the main outcomes from them: Capacity, the login rate, each spike run's recovery, the soak test's changes and Normal Load meeting every Target. CPU use, query times and the other evidence that comes from monitoring or PostgreSQL rather than k6 is in the Findings' issues.
+The runs behind every figure are committed in [`docs/results/`](docs/results/), and the Regression check's in [`baseline/`](baseline/) and [`tools/saved-results/`](tools/saved-results/). `make judge RESULTS=docs/results/...` reports any of them again, and `make test` checks that the verdict logic decides the main outcomes from them: Capacity, the login rate, each spike run's recovery, the soak test's changes, and the load test at Normal Load meeting every Target with the p95s above. CPU use, query times and other figures that come from monitoring or PostgreSQL rather than k6 were read during those runs and aren't in the saved results. Those behind a Finding are in its issue, with how to repeat them.
 
 ## Getting started
 
@@ -320,7 +320,7 @@ Missing the Targets during the burst is expected at 3 times Normal Load, above C
 
 42 Journeys per second is far above Capacity, 28. During the burst of run 2 PostgreSQL's core ran out, at 1.9 of its 2 hardware threads, while the Backend used 1 of its 4 CPUs and k6 0.07. Every Journey's VUs were busy, so about 450 to 500 Journeys couldn't start on time, which counts against the Backend, not k6. No request failed in any run.
 
-In the first 10 seconds after the burst, responses were still slow while the queue drained: article lists took about 3.8 s at p95. In the next 10 seconds they were back near the Target, at 399.9, 481.6 and 273.2 ms p95 in the three runs, which is why one run counted 20 seconds. From 20 seconds after the burst every window was as fast as before it, about 71 ms p95 for article lists. The Backend kept no lasting harm from the burst, so it isn't a Finding: what runs out during it is the limit the capacity test already found.
+In the first 10 seconds after the burst, responses were still slow while the queue drained: article lists took about 3.8 s at p95. In the next 10 seconds they were back near the Target, at 399.9, 481.6 and 273.2 ms p95 in the three runs, which is why one run counted 20 seconds. From 20 seconds after the burst every window was about as fast as before it: 70 to 76 ms p95 for article lists, against 67 to 71 ms. The Backend kept no lasting harm from the burst, so it isn't a Finding: what runs out during it is the limit the capacity test already found.
 
 Run 1 is the saved example the verdict is tested on, [`tools/saved-results/spike-recovered-after-ten-seconds.json`](tools/saved-results/spike-recovered-after-ten-seconds.json). It ran before the code was committed, and run 3 while this section was being written, so their results name the repository version as `-dirty`. The k6 scripts that measured them were the same in all three.
 

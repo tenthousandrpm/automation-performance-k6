@@ -53,10 +53,14 @@ describe("the results published in the README", () => {
     }
   });
 
-  it("the load test at Normal Load, 14 Journeys per second, met every Target", () => {
+  it("the load test at Normal Load, 14 Journeys per second, met every Target, with the p95s the README gives", () => {
     const results = published("load-2026-12-16T17-06-35Z.json") as LoadResults;
     assert.equal(results.arrivalRate, 14);
     assert.deepEqual(judge(results), { outcome: "met", problems: [] });
+    const p95 = Object.entries(results.measured.groups).map(
+      ([group, measured]) => `${group} ${measured.p95.toFixed(1)} ms`,
+    );
+    assert.deepEqual(p95, ["article-list 72.6 ms", "simple-read 20.3 ms", "write 19.9 ms"]);
   });
 
   it("the Backend handles 12 logins per second within the login Target, and each of the four runs missed it at 14", () => {
