@@ -21,14 +21,14 @@ xychart-beta
 
 The rising line is the measured p95, and the flat one the Target. Up to 28 Journeys per second, response times grow slowly and stay far within the Target. The first Step above it misses by a factor of 7.
 
-| Test                                           | Result on the reference machine                                                                                                 | Targets                                                                      |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| [Capacity](#capacity-on-the-reference-machine) | Capacity is 28 Journeys/s. PostgreSQL's core is what runs out                                                                   | Met up to 28, all missed at 30                                               |
-| [Load](#capacity-on-the-reference-machine)     | At Normal Load, 14 Journeys/s for 10 minutes: p95 72.6 ms for article lists, 20.3 ms for simple reads, 19.9 ms for writes       | Met                                                                          |
-| [Login](#logins-on-the-reference-machine)      | 12 logins/s. Each costs about 0.2 s of a CPU on purpose, to slow down password guessing                                         | Met up to 12, missed at 14                                                   |
-| [Spike](#spikes-on-the-reference-machine)      | After a minute at 3 times Normal Load, the Backend was as fast as before within 10 to 20 seconds                                | Missed during the burst, as expected, and up to 20 s after; met from then on |
-| [Soak](#an-hour-on-the-reference-machine)      | Article lists got 22% slower in an hour, because the Workload's writers add articles. Users stayed logged in, memory was steady | Met, but the test fails on the slowdown                                      |
-| [Regression check](#the-regression-check)      | Repeated runs varied by up to 8.5%, so a rise above 20% is a Regression. Half the Gunicorn workers tripled the p95 of writes    | Met by both, only the comparison caught it                                   |
+| Test                                                | Result on the reference machine                                                                                                                   | Targets                                                                      |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| [Capacity test](#capacity-on-the-reference-machine) | Capacity is 28 Journeys/s. PostgreSQL's core is what runs out                                                                                     | Met up to 28, all missed at 30                                               |
+| [Load test](#capacity-on-the-reference-machine)     | At Normal Load, 14 Journeys/s for 10 minutes: p95 72.6 ms for article lists, 20.3 ms for simple reads, 19.9 ms for writes                         | Met                                                                          |
+| [Login test](#logins-on-the-reference-machine)      | 12 logins/s. Each costs about 0.2 s of a CPU on purpose, to slow down password guessing                                                           | Met up to 12, missed at 14                                                   |
+| [Spike test](#spikes-on-the-reference-machine)      | After a minute at 3 times Normal Load, the Backend met every Target again within 10 to 20 seconds                                                 | Missed during the burst, as expected, and up to 20 s after; met from then on |
+| [Soak test](#an-hour-on-the-reference-machine)      | Article lists got 22% slower in an hour, because the Workload's writers add articles. Users stayed logged in, and the Backend's memory was steady | Met, but the test fails because article lists got slower                     |
+| [Regression check](#the-regression-check)           | Repeated runs varied by up to 8.5%, so a rise above 20% is a Regression. Half the Gunicorn workers tripled the p95 of writes                      | Met by both, only the comparison caught it                                   |
 
 No request failed in any of these runs. The smoke test checks correctness, not speed, on every pull request.
 
@@ -41,7 +41,7 @@ Each Finding is an issue with its evidence and how to repeat it:
 - [#27](https://github.com/tenthousandrpm/automation-performance-k6/issues/27) Every request opens a new database connection
 - [#31](https://github.com/tenthousandrpm/automation-performance-k6/issues/31) Article lists get slower as articles are added, by 22% in an hour at Normal Load
 
-The first three are why PostgreSQL's core runs out first, and the fourth is how #25 and #26 get worse as the data grows. The login test's limit isn't a Finding: it is the cost of the Backend's password hashing, which is Django's default.
+The first three are why PostgreSQL's core runs out first, and the fourth is how #25 and #26 get worse as the data grows. The login test's answer, 12 logins per second, isn't a Finding: it is the cost of the Backend's password hashing, which is Django's default.
 
 ### How far to trust them
 
@@ -56,7 +56,7 @@ The results hold for one setup, and only for it:
 
 **The Workload is an assumption.** There is no real traffic to copy, so the share of each Journey, 70% anonymous readers, 20% logged-in readers and 10% writers, is a guess at a typical blog. Another mix would give another Capacity. **The Targets were chosen before measuring**, and they were never relaxed because the Backend missed them.
 
-The runs behind every figure are committed in [`docs/results/`](docs/results/), and the Regression check's in [`baseline/`](baseline/) and [`tools/saved-results/`](tools/saved-results/). `make judge RESULTS=docs/results/...` reports any of them again, and `make test` checks that the main figures above are what the verdict logic decides from them. CPU use, query times and the other evidence that comes from monitoring or PostgreSQL rather than k6 is in the Findings' issues.
+The runs behind every figure are committed in [`docs/results/`](docs/results/), and the Regression check's in [`baseline/`](baseline/) and [`tools/saved-results/`](tools/saved-results/). `make judge RESULTS=docs/results/...` reports any of them again, and `make test` checks that the verdict logic decides the main outcomes from them: Capacity, the login rate, each spike run's recovery, the soak test's changes and Normal Load meeting every Target. CPU use, query times and the other evidence that comes from monitoring or PostgreSQL rather than k6 is in the Findings' issues.
 
 ## Getting started
 
@@ -92,7 +92,7 @@ Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled
 | `make regression` | Restores the Dataset, runs a load test like the Baseline's, and says whether the Backend got slower, where and by how much                     |
 | `make compare`    | Compares saved load test results with the Baseline again: `make compare RESULTS=tools/saved-results/unchanged-backend-checked.json`            |
 | `make baseline`   | Replaces the Baseline with saved load test results: `make baseline RESULTS=results/load-<time>.json`                                           |
-| `make variation`  | Shows how much repeated load tests varied: `make variation RESULTS="tools/saved-results/unchanged-backend-*.json"`                             |
+| `make variation`  | Shows how much repeated load tests varied: `make variation RESULTS="tools/saved-results/unchanged-backend-[1-5].json"`                         |
 | `make queries`    | Shows the database queries that took the most time since the last restore                                                                      |
 | `make test`       | Tests the verdict logic on saved results, and the README's main figures on the published ones, without Docker                                  |
 | `make lint`       | Checks lint rules, formatting and types                                                                                                        |
@@ -285,7 +285,7 @@ All the Steps run in one k6 run, one after another ([ADR 0005](docs/adr/0005-run
 
 No login failed in any Step. Up to 12 logins per second, a login takes little more than hashing its password, 0.2 to 0.3 seconds. At 14, logins arrive faster than the Backend can hash them, so they queue and take about 2.5 seconds. From 16 on, the Backend is slow enough to keep all of a Step's VUs busy, and k6 can't start every login on time. That counts as a missed Target, not as k6 failing to keep up.
 
-What runs out is the Backend's CPUs. In the first run, during the Step at 14 logins per second, the Backend used about 3.9 of its 4 CPUs, PostgreSQL 0.06 of a CPU and k6 0.01. In each run, all of the database's queries together took about 0.7 seconds, for about 2,900 logins.
+What runs out is the Backend's CPUs. In the first run, during the Step at 14 logins per second, the Backend used about 3.9 of its 4 CPUs, PostgreSQL 0.06 of a CPU and k6 0.01. In each run, all of the database's queries together took about 0.7 seconds, for about 2,850 logins.
 
 This isn't a Finding. The cost of a login is Django's deliberate defence against password guessing, and the Backend uses Django's default. It only matters if many visitors log in at once, which the Workload doesn't assume: its users renew their tokens instead of logging in again.
 

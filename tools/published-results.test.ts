@@ -14,11 +14,10 @@ import { judgeSoak, soakChanges } from "./soak.ts";
 import { decideSpike } from "./spike.ts";
 import { judge } from "./verdict.ts";
 
-/**
- * The README publishes results measured on the reference machine. They are committed in
- * `docs/results/`, and these tests check that the README's main figures are what the verdict logic
- * decides from them.
- */
+// The README publishes results measured on the reference machine. These tests check that its main
+// figures are what the verdict logic decides from them.
+
+/** One of the runs the README publishes, committed in `docs/results/` under its saved name. */
 function published(name: string): unknown {
   const url = new URL(`../docs/results/${name}`, import.meta.url);
   return JSON.parse(readFileSync(url, "utf8"));
@@ -84,10 +83,10 @@ describe("the results published in the README", () => {
     assert.equal(results.measured.tokenRenewals, 838);
     const { outcome, problems } = judgeSoak(results);
     assert.equal(outcome, "missed");
-    assert.deepEqual(
-      problems.map((problem) => problem.split(" rose")[0]),
-      ["article-list: p95", "article-list: p99"],
-    );
+    assert.deepEqual(problems, [
+      "article-list: p95 rose from 74 ms at the start to 90.5 ms at the end, by 22.3%, more than the 20% allowed",
+      "article-list: p99 rose from 78.4 ms at the start to 95 ms at the end, by 21.1%, more than the 20% allowed",
+    ]);
     const changes = soakChanges(results).map(
       ({ group, percentile, increase }) => `${group} ${percentile} ${(increase * 100).toFixed(1)}%`,
     );
