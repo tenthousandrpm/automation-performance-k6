@@ -53,9 +53,27 @@ export function soakChanges({ start, end }: SoakResults): SoakChange[] {
   );
 }
 
-/** Why users didn't stay logged in, if they didn't. */
-function authenticationProblems({ authentication }: SoakResults): string[] {
+/**
+ * How long the Backend's tokens last, in seconds. Its JWT library ignores the setting that asks for
+ * 7 days, see the spec.
+ */
+const tokenLifetimeSeconds = 300;
+
+/**
+ * Why users didn't stay logged in, if they didn't, or why the run doesn't show that they do: a
+ * load longer than a token lasts must have renewed some.
+ */
+function authenticationProblems({
+  authentication,
+  durationSeconds,
+  measured,
+}: SoakResults): string[] {
   const { refused, failedLogins, failedRenewals } = authentication;
+  if (durationSeconds > tokenLifetimeSeconds && measured.tokenRenewals === 0) {
+    return [
+      `No token was renewed, although the load lasted ${String(durationSeconds)} s and tokens last ${String(tokenLifetimeSeconds)} s: the run doesn't show that users stay logged in`,
+    ];
+  }
   if (refused + failedLogins + failedRenewals === 0) {
     return [];
   }

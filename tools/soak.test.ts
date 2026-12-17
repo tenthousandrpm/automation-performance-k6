@@ -88,4 +88,21 @@ describe("judging a soak test", () => {
       ],
     });
   });
+
+  it("fails a run longer than a token lasts in which no token was renewed", () => {
+    const results = savedRun();
+    // Tokens last 5 minutes, so a run of 6 must renew them.
+    results.durationSeconds = 360;
+    results.measured.tokenRenewals = 0;
+    const { outcome, problems } = judgeSoak(results);
+    assert.deepEqual(
+      { outcome, problems },
+      {
+        outcome: "missed",
+        problems: [
+          "No token was renewed, although the load lasted 360 s and tokens last 300 s: the run doesn't show that users stay logged in",
+        ],
+      },
+    );
+  });
 });

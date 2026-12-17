@@ -12,6 +12,12 @@
  * - `login --first-rate <logins/s> --rate-increase <logins/s> --dataset <id> [--monitoring]`: runs
  *   the login test, saves its results and top database queries in `results/`, then decides the
  *   highest login rate that met the login Target
+ * - `spike --rate <Journeys/s> --dataset <id> [--monitoring]`: runs the spike test from Normal Load
+ *   `--rate`, saves its results and top database queries in `results/`, then decides whether and
+ *   how soon the Backend recovered after the burst
+ * - `soak --rate <Journeys/s> --duration <k6 duration> --dataset <id> [--monitoring]`: runs the
+ *   soak test, samples the containers' memory meanwhile, saves its results and top database queries
+ *   in `results/`, then compares the start of the run with its end
  * - `judge <results file>`: judges saved results again, of any of these tests
  * - `regression --dataset <id> [--monitoring] [--accept-different-setup]`: runs a load test at the
  *   Baseline's Arrival Rate and length, saves its results like `load`, and compares them with the
@@ -27,8 +33,12 @@
  * After judging a load test, the exit code is 0 if the Targets were met, 1 if one was missed and 2
  * if the run is invalid. After a capacity test, it is 0 if Capacity was found, 1 if the Backend
  * met the Targets at no Step or at every Step, and 2 if the test is invalid or stopped early. The
- * login test exits the same way for its highest login rate. After comparing with the Baseline, it is 0 if there is no Regression, 1 if there is one, and 2 if the
- * runs can't be compared or either is invalid. A command that couldn't do its work exits with 3.
+ * login test exits the same way for its highest login rate. After a spike test, it is 0 if the
+ * Backend recovered, 1 if it didn't or already missed a Target before the burst, and 2 if the run
+ * is invalid. A soak test exits like a load test, where a slower end or an authentication failure
+ * also counts as a missed Target. After comparing with the Baseline, it is 0 if there is no
+ * Regression, 1 if there is one, and 2 if the runs can't be compared or either is invalid. A
+ * command that couldn't do its work exits with 3.
  */
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
