@@ -21,6 +21,10 @@ LOGIN_FIRST_RATE ?= 2
 LOGIN_RATE_INCREASE ?= 2
 # The Regression check refuses a setup that differs from the Baseline's, unless ACCEPT_DIFFERENT_SETUP=1.
 ACCEPT_SETUP = $(if $(ACCEPT_DIFFERENT_SETUP),--accept-different-setup)
+# How every test that measures speed starts: the pinning is checked, the Backend runs with it, and the
+# Dataset is restored. Not prerequisites, because make runs those only once: in `make load smoke spike`
+# the spike test would measure the Backend that the smoke test left unpinned. The + makes `make -n` show these steps too.
+START_MEASURED = +$(MAKE) --no-print-directory up restore
 # While monitoring runs, k6 also sends its metrics to Prometheus, and its CPU pinning is checked
 # with the others'. Tests run the same without it.
 MONITORING = $(shell docker compose --profile monitoring ps --quiet --status running prometheus 2>/dev/null)
@@ -58,9 +62,8 @@ backend/manage.py:
 	git submodule update --init backend
 
 # Needs only Git, Docker and Make, so it doesn't use `up`, which checks the CPU pinning with Node.js.
-# It doesn't judge speed, so it runs unpinned, which works on any number of CPUs. It starts and
-# restores in its own recipe rather than through prerequisites: `make smoke load` would otherwise
-# run them once, unpinned, and then measure an unpinned Backend.
+# It doesn't judge speed, so it runs unpinned, which works on any number of CPUs. It leaves the
+# Backend unpinned, and the tests that measure speed start it again with its pinning.
 smoke: export BACKEND_CPUSET :=
 smoke: export DB_CPUSET :=
 smoke: export K6_CPUSET :=
@@ -69,35 +72,41 @@ smoke: backend/manage.py ## Fetch and start the Backend, and check that it and t
 	@$(DATASET) restore
 	docker compose run --rm k6 run $(K6_OUT) $(if $(DURATION),--env DURATION=$(DURATION)) /src/tests/smoke.ts
 
-load: up restore ## Run the Workload at Normal Load (RATE=14) for DURATION (10m), and judge it against the Targets
+load: ## Run the Workload at Normal Load (RATE=14) for DURATION (10m), and judge it against the Targets
+	@$(START_MEASURED)
 	@dataset=$$($(DATASET) identify) || exit $$?; \
 	npx tsx tools/cli.ts load --rate $(RATE) --duration $(LOAD_DURATION) --dataset "$$dataset" $(if $(K6_OUT),--monitoring)
 
 # Restores the Dataset once: each Step starts where the one before it left off, as with a load that
 # keeps rising.
-capacity: up restore ## Raise the Arrival Rate every 2 minutes until a Target is missed, and report Capacity
+capacity: ## Raise the Arrival Rate every 2 minutes until a Target is missed, and report Capacity
+	@$(START_MEASURED)
 	@dataset=$$($(DATASET) identify) || exit $$?; \
 	npx tsx tools/cli.ts capacity --first-rate $(FIRST_RATE) --rate-increase $(RATE_INCREASE) --max-rate $(MAX_RATE) \
 		--dataset "$$dataset" $(if $(K6_OUT),--monitoring)
 
 # Restores the Dataset, so that the saved database queries cover only the logins.
-login: up restore ## Start logins alone at a rate that rises every 30 s for 5 minutes, and report the highest within the Target
+login: ## Start logins alone at a rate that rises every 30 s for 5 minutes, and report the highest within the Target
+	@$(START_MEASURED)
 	@dataset=$$($(DATASET) identify) || exit $$?; \
 	npx tsx tools/cli.ts login --first-rate $(LOGIN_FIRST_RATE) --rate-increase $(LOGIN_RATE_INCREASE) \
 		--dataset "$$dataset" $(if $(K6_OUT),--monitoring)
 
-spike: up restore ## Jump from Normal Load (RATE=14) to 3 times that and back, in 5 minutes: does the Backend recover?
+spike: ## Jump from Normal Load (RATE=14) to 3 times that and back, in 5 minutes: does the Backend recover?
+	@$(START_MEASURED)
 	@dataset=$$($(DATASET) identify) || exit $$?; \
 	npx tsx tools/cli.ts spike --rate $(RATE) --dataset "$$dataset" $(if $(K6_OUT),--monitoring)
 
-soak: up restore ## Run Normal Load (RATE=14) for DURATION (1h): does the Backend get slower over time?
+soak: ## Run Normal Load (RATE=14) for DURATION (1h): does the Backend get slower over time?
+	@$(START_MEASURED)
 	@dataset=$$($(DATASET) identify) || exit $$?; \
 	npx tsx tools/cli.ts soak --rate $(RATE) --duration $(SOAK_DURATION) --dataset "$$dataset" $(if $(K6_OUT),--monitoring)
 
 judge: ## Judge saved results again: make judge RESULTS=results/load-....json
 	@npx tsx tools/cli.ts judge $(RESULTS)
 
-regression: up restore ## Run a load test like the Baseline's and compare it: did the Backend get slower?
+regression: ## Run a load test like the Baseline's and compare it: did the Backend get slower?
+	@$(START_MEASURED)
 	@dataset=$$($(DATASET) identify) || exit $$?; \
 	npx tsx tools/cli.ts regression --dataset "$$dataset" $(if $(K6_OUT),--monitoring) $(ACCEPT_SETUP)
 
