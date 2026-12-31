@@ -60,15 +60,17 @@ The runs behind these results are committed in [`docs/results/`](docs/results/),
 
 ## Getting started
 
-You need Git, Make, Node.js (20.19 or later in version 20, 22.13 or later in version 22, or 24 and later) and Docker with Docker Compose. k6 runs in Docker, so you don't need to install it.
+To run the smoke test, you need only Git, Make and Docker with Docker Compose. k6 runs in Docker, so you don't need to install it.
 
 ```bash
 git clone https://github.com/tenthousandrpm/automation-performance-k6.git
 cd automation-performance-k6
-make setup
-make up
 make smoke
 ```
+
+`make smoke` fetches and starts the Backend, then runs the smoke test for a minute. The first time, it also downloads and builds the Docker images. `make down` stops the Backend again.
+
+Node.js is only needed for the other tests, including `make up` and `make monitor`, and for development: 20.19 or later in version 20, 22.13 or later in version 22, or 24 and later. With it installed, run `make setup` once before them.
 
 Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled frontends, which the tests don't need.
 
@@ -82,7 +84,7 @@ Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled
 | `make monitor`    | Starts Prometheus and Grafana, and sends them the metrics of the tests that follow                                                             |
 | `make restore`    | Puts the Backend's database back to the Dataset                                                                                                |
 | `make snapshot`   | Generates the Dataset again and saves it                                                                                                       |
-| `make smoke`      | Restores the Dataset, then checks that the tests and the Backend work, in about a minute. `DURATION=6m` makes it longer                        |
+| `make smoke`      | Fetches the Backend if it is missing, starts it, restores the Dataset, and checks that the tests and the Backend work. `DURATION=6m` is longer |
 | `make load`       | Restores the Dataset, runs the Workload at Normal Load (`RATE`, 14 Journeys per second) for `DURATION` (10m), and judges the run               |
 | `make capacity`   | Restores the Dataset, raises the Arrival Rate every 2 minutes until a Target is missed, and reports Capacity                                   |
 | `make login`      | Restores the Dataset, starts logins alone at a rate that rises every 30 seconds for 5 minutes, and reports the highest within the login Target |
@@ -115,7 +117,7 @@ k6 and the Backend share one machine ([ADR 0002](docs/adr/0002-run-load-and-back
 | k6                        | 4, 5    | `4,5,12,13`     |
 | Monitoring and the system | 0, 6, 7 | `0,6,7,8,14,15` |
 
-The system itself isn't pinned, so it may also use the other cores. Machines with fewer cores, or that number their hardware threads differently, set `BACKEND_CPUSET`, `DB_CPUSET`, `K6_CPUSET` and `MONITORING_CPUSET` in `.env` (see `lscpu --extended`). An empty value leaves a container unpinned, as CI does. `make up` refuses a pinning that gives a CPU to two containers, or splits a core's hardware threads between them. `make monitor`, and `make up` while monitoring runs, also check monitoring's, so `MONITORING_CPUSET` only matters if you use it. Results measured with another pinning aren't comparable.
+The system itself isn't pinned, so it may also use the other cores. Machines with fewer cores, or that number their hardware threads differently, set `BACKEND_CPUSET`, `DB_CPUSET`, `K6_CPUSET` and `MONITORING_CPUSET` in `.env` (see `lscpu --extended`). An empty value leaves a container unpinned. The smoke test doesn't measure speed, so `make smoke` always runs unpinned, whatever these are set to. The other tests start the Backend again with its pinning. `make up` refuses a pinning that gives a CPU to two containers, or splits a core's hardware threads between them. `make monitor`, and `make up` while monitoring runs, also check monitoring's, so `MONITORING_CPUSET` only matters if you use it. Results measured with another pinning aren't comparable.
 
 The pinning was reviewed after the first capacity runs, and has been fixed since. PostgreSQL's core runs out first, at about 28 Journeys per second, while the Backend uses about a quarter of its CPUs and k6 under 2% of its own. Moving a core from k6 to PostgreSQL would probably raise Capacity, though that wasn't measured, but not change what limits it, and would leave k6 less room for the spike test.
 

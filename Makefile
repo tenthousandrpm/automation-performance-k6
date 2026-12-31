@@ -53,7 +53,20 @@ restore: ## Put the Backend's database back to the Dataset
 snapshot: ## Generate the Dataset again and save it
 	@$(DATASET) save
 
-smoke: restore ## Check that the tests and the Backend work, in about a minute. Longer with DURATION=6m
+# Only when it is missing, so that a Backend checked out at another commit stays as it is.
+backend/manage.py:
+	git submodule update --init backend
+
+# Needs only Git, Docker and Make, so it doesn't use `up`, which checks the CPU pinning with Node.js.
+# It doesn't judge speed, so it runs unpinned, which works on any number of CPUs. It starts and
+# restores in its own recipe rather than through prerequisites: `make smoke load` would otherwise
+# run them once, unpinned, and then measure an unpinned Backend.
+smoke: export BACKEND_CPUSET :=
+smoke: export DB_CPUSET :=
+smoke: export K6_CPUSET :=
+smoke: backend/manage.py ## Fetch and start the Backend, and check that it and the tests work. Longer with DURATION=6m
+	docker compose up --build --detach --wait
+	@$(DATASET) restore
 	docker compose run --rm k6 run $(K6_OUT) $(if $(DURATION),--env DURATION=$(DURATION)) /src/tests/smoke.ts
 
 load: up restore ## Run the Workload at Normal Load (RATE=14) for DURATION (10m), and judge it against the Targets
