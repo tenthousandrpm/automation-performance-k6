@@ -8,13 +8,6 @@ on:
 permissions:
   contents: read
 
-env:
-  # Runners have fewer cores than the reference machine, and CI never judges speed.
-  BACKEND_CPUSET: ""
-  DB_CPUSET: ""
-  K6_CPUSET: ""
-  MONITORING_CPUSET: ""
-
 concurrency:
   group: checks-${{ github.ref }}
   # A new push to a pull request replaces its running checks. Every commit on main is checked.
@@ -45,11 +38,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - run: make setup
-      - run: make up
+      # Straight after the checkout, as in the README: it needs no `make setup`.
       - run: make smoke
       - name: Show the Backend's logs
         if: failure()
