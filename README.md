@@ -70,7 +70,7 @@ make smoke
 
 `make smoke` fetches and starts the Backend, then runs the smoke test for a minute. The first time, it also downloads and builds the Docker images. `make down` stops the Backend again.
 
-Node.js is only needed for the other tests and for development: 20.19 or later in version 20, 22.13 or later in version 22, or 24 and later. With it installed, run `make setup` once before them.
+Node.js is only needed for the other tests, including `make up` and `make monitor`, and for development: 20.19 or later in version 20, 22.13 or later in version 22, or 24 and later. With it installed, run `make setup` once before them.
 
 Don't clone with `--recurse-submodules`: it also downloads the Backend's bundled frontends, which the tests don't need.
 
