@@ -121,15 +121,15 @@ The system itself isn't pinned, so it may also use the other cores. Machines wit
 
 Which commands need a pinning that fits your machine:
 
-| Commands                                                                                            | Pinning                                                                |
-| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `make load`, `make capacity`, `make login`, `make spike`, `make soak`, `make regression`, `make up` | Needed and checked: they stop if it can't be used                      |
-| `make monitor`                                                                                      | Needed and checked, including monitoring's                             |
-| `make restore`, `make snapshot`                                                                     | Needed but not checked: Docker refuses CPUs that don't exist           |
-| `make smoke`                                                                                        | Not needed: it always runs unpinned, whatever the variables are set to |
-| All others                                                                                          | Not needed: they start no containers                                   |
+| Commands                                                                                            | Pinning                                                      |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `make load`, `make capacity`, `make login`, `make spike`, `make soak`, `make regression`, `make up` | Needed and checked: they stop if it can't be used            |
+| `make monitor`                                                                                      | Needed and checked, including monitoring's                   |
+| `make restore`, `make snapshot`                                                                     | Needed but not checked: Docker refuses CPUs that don't exist |
+| `make smoke`                                                                                        | Not needed: it always runs unpinned, whatever `.env` sets    |
+| All others                                                                                          | Not needed: they start no containers                         |
 
-The smoke test checks correctness and not speed, so it works on any number of CPUs without configuration. It leaves the Backend unpinned, but every test that measures speed first starts it again with its pinning.
+The smoke test checks correctness and not speed. It leaves the Backend unpinned, but every test that measures speed first starts it again with its pinning.
 
 The pinning was reviewed after the first capacity runs, and has been fixed since. PostgreSQL's core runs out first, at about 28 Journeys per second, while the Backend uses about a quarter of its CPUs and k6 under 2% of its own. Moving a core from k6 to PostgreSQL would probably raise Capacity, though that wasn't measured, but not change what limits it, and would leave k6 less room for the spike test.
 

@@ -23,8 +23,8 @@ LOGIN_RATE_INCREASE ?= 2
 ACCEPT_SETUP = $(if $(ACCEPT_DIFFERENT_SETUP),--accept-different-setup)
 # How every test that measures speed starts: the pinning is checked, the Backend runs with it, and the
 # Dataset is restored. Not prerequisites, because make runs those only once: in `make load smoke spike`
-# the spike test would measure the Backend that the smoke test left unpinned.
-START_MEASURED = $(MAKE) --no-print-directory up restore
+# the spike test would measure the Backend that the smoke test left unpinned. The + makes `make -n` show these steps too.
+START_MEASURED = +$(MAKE) --no-print-directory up restore
 # While monitoring runs, k6 also sends its metrics to Prometheus, and its CPU pinning is checked
 # with the others'. Tests run the same without it.
 MONITORING = $(shell docker compose --profile monitoring ps --quiet --status running prometheus 2>/dev/null)
