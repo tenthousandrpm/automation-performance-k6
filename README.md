@@ -68,7 +68,7 @@ cd automation-performance-k6
 make smoke
 ```
 
-`make smoke` fetches and starts the Backend, then runs the smoke test for a minute. The first time, it also downloads and builds the Docker images. `make down` stops the Backend again.
+`make smoke` fetches and starts the Backend, then runs the smoke test for a minute. It works on any number of CPUs without configuration; the tests that measure speed need [CPU pinning](#cpu-pinning) that fits your machine. The first time, it also downloads and builds the Docker images. `make down` stops the Backend again.
 
 Node.js is only needed for the other tests, including `make up` and `make monitor`, and for development: 20.19 or later in version 20, 22.13 or later in version 22, or 24 and later. With it installed, run `make setup` once before them.
 
@@ -117,7 +117,19 @@ k6 and the Backend share one machine ([ADR 0002](docs/adr/0002-run-load-and-back
 | k6                        | 4, 5    | `4,5,12,13`     |
 | Monitoring and the system | 0, 6, 7 | `0,6,7,8,14,15` |
 
-The system itself isn't pinned, so it may also use the other cores. Machines with fewer cores, or that number their hardware threads differently, set `BACKEND_CPUSET`, `DB_CPUSET`, `K6_CPUSET` and `MONITORING_CPUSET` in `.env` (see `lscpu --extended`). An empty value leaves a container unpinned. The smoke test doesn't measure speed, so `make smoke` always runs unpinned, whatever these are set to. The other tests start the Backend again with its pinning. `make up` refuses a pinning that gives a CPU to two containers, or splits a core's hardware threads between them. `make monitor`, and `make up` while monitoring runs, also check monitoring's, so `MONITORING_CPUSET` only matters if you use it. Results measured with another pinning aren't comparable.
+The system itself isn't pinned, so it may also use the other cores. Machines with fewer cores, or that number their hardware threads differently, set `BACKEND_CPUSET`, `DB_CPUSET`, `K6_CPUSET` and `MONITORING_CPUSET` in `.env` (see `lscpu --extended`). An empty value leaves a container unpinned. `make up` refuses a pinning that gives a CPU to two containers, or splits a core's hardware threads between them. `make monitor`, and `make up` while monitoring runs, also check monitoring's, so `MONITORING_CPUSET` only matters if you use it. Results measured with another pinning aren't comparable.
+
+Which commands need a pinning that fits your machine:
+
+| Commands                                                                                            | Pinning                                                                |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `make load`, `make capacity`, `make login`, `make spike`, `make soak`, `make regression`, `make up` | Needed and checked: they stop if it can't be used                      |
+| `make monitor`                                                                                      | Needed and checked, including monitoring's                             |
+| `make restore`, `make snapshot`                                                                     | Needed but not checked: Docker refuses CPUs that don't exist           |
+| `make smoke`                                                                                        | Not needed: it always runs unpinned, whatever the variables are set to |
+| All others                                                                                          | Not needed: they start no containers                                   |
+
+The smoke test checks correctness and not speed, so it works on any number of CPUs without configuration. It leaves the Backend unpinned, but every test that measures speed first starts it again with its pinning.
 
 The pinning was reviewed after the first capacity runs, and has been fixed since. PostgreSQL's core runs out first, at about 28 Journeys per second, while the Backend uses about a quarter of its CPUs and k6 under 2% of its own. Moving a core from k6 to PostgreSQL would probably raise Capacity, though that wasn't measured, but not change what limits it, and would leave k6 less room for the spike test.
 
